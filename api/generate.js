@@ -239,9 +239,9 @@ export default async function handler(req, res) {
   const fbLyrics = structuredLyrics || (sampleMode && !instrumental ? `[Chorus]\n${prompt}` : '');
   // Primary: official Space (Hindi + simple-mode lyrics). Fallbacks:
   // two community ACE-Step Spaces verified working anonymously 2026-12-23.
-  const colabUrl = (clean(body.colabUrl, 500).match(/https:\/\/[a-z0-9-]+\.(?:trycloudflare\.com|pinggy\.link|pinggy\.io|serveo\.net|gradio\.live|loca\.lt)/) || [''])[0];
+  const colabUrl = (clean(body.colabUrl, 500).match(/https:\/\/[a-z0-9.-]+\.(?:trycloudflare\.com|pinggy-free\.link|pinggy\.link|free\.pinggy\.net|serveo\.net|gradio\.live|loca\.lt)/) || [''])[0];
   const attempts = [];
-  if (/^https:\/\/[a-z0-9-]+\.(?:trycloudflare\.com|pinggy\.link|pinggy\.io|serveo\.net|gradio\.live|loca\.lt)\/?$/.test(colabUrl)) {
+  if (/^https:\/\/[a-z0-9.-]+\.(?:trycloudflare\.com|pinggy-free\.link|pinggy\.link|free\.pinggy\.net|serveo\.net|gradio\.live|loca\.lt)\/?$/.test(colabUrl)) {
     attempts.push(() => callColab(colabUrl, clean(body.colabSecret, 100), {
       caption, lyrics: fbLyrics, duration, bpm,
       language: vocalLanguage === 'unknown' ? 'en' : vocalLanguage

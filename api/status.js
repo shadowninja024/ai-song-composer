@@ -11,8 +11,8 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'Use POST.' });
   let body = req.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = {}; } }
-  const url = (String(body?.colabUrl || '').match(/https:\/\/[a-z0-9-]+\.(?:trycloudflare\.com|pinggy\.link|pinggy\.io|serveo\.net|gradio\.live|loca\.lt)/) || [''])[0];
-  if (!/^https:\/\/[a-z0-9-]+\.(?:trycloudflare\.com|pinggy\.link|pinggy\.io|serveo\.net|gradio\.live|loca\.lt)$/.test(url)) {
+  const url = (String(body?.colabUrl || '').match(/https:\/\/[a-z0-9.-]+\.(?:trycloudflare\.com|pinggy-free\.link|pinggy\.link|free\.pinggy\.net|serveo\.net|gradio\.live|loca\.lt)/) || [''])[0];
+  if (!/^https:\/\/[a-z0-9.-]+\.(?:trycloudflare\.com|pinggy-free\.link|pinggy\.link|free\.pinggy\.net|serveo\.net|gradio\.live|loca\.lt)$/.test(url)) {
     return json(res, 200, { colab: { connected: false, reason: 'no-url' } });
   }
   try {
