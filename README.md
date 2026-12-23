@@ -1,7 +1,7 @@
 # AI Song Composer
 
 A Suno-style AI song composer. Describe a song (Simple mode) or write your own
-lyrics and style (Custom mode), and ACE-Step 1.5 generates a complete song
+lyrics and style (Custom mode), and ACE Music v1 generates a complete song
 with sung vocals and instruments.
 
 **No song storage:** the server never saves songs. The MP3 streams straight
@@ -13,14 +13,14 @@ them, and there are no sharing links.
 
 ```
 public/index.html   →  the website (static)
-api/generate.js     →  Vercel Function; holds the API key, calls ACE-Step,
+api/generate.js     →  Vercel Function; holds the API key, calls ACE Music API,
                        streams the MP3 back, stores nothing
-ACE-Step 1.5        →  acemusic.ai cloud API, the generation engine
+ACE Music v1        →  acemusic.ai API (/v1/tasks), the generation engine
 ```
 
 ## Deploy on Vercel
 
-1. Get a free API key from https://acemusic.ai/playground/api-key
+1. Create an API key in the ACE Music developer console and make sure the account has API credit and the `acemusic1.0` model enabled. (The old free ACE-Step endpoint was retired in Nov 2026; ACE Music v1 is about $0.12/song, API credit packs start at $10.)
 2. Import this repository into Vercel (framework preset: **Other**,
    no build command, output directory: `public` — `vercel.json` already sets
    this).
@@ -30,7 +30,7 @@ ACE-Step 1.5        →  acemusic.ai cloud API, the generation engine
 
 Optional environment variables: `ACE_MUSIC_API_URL` (default
 `https://api.acemusic.ai`), `ACE_MUSIC_MODEL` (default
-`acemusic/acestep-v1.5-turbo`).
+`acemusic1.0` (or `acemusic1.1-preview`)).
 
 ## Notes
 
@@ -39,5 +39,5 @@ Optional environment variables: `ACE_MUSIC_API_URL` (default
   The MP3 is streamed, so Vercel's 4.5 MB response cap does not apply.
 - Anyone who can open the site can generate songs using your API key's
   quota. Add rate limiting / sign-in before sharing it widely.
-- Only generate content you have the right to use. Check the ACE-Step /
+- Only generate content you have the right to use. Check the
   acemusic.ai terms for commercial use of generated songs.
