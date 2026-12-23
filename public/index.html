@@ -518,6 +518,45 @@
     if (s) downloadBlob(new Blob([lyricsText(s)], { type: "text/plain" }), fileName(s.title, "txt"));
   });
 
+
+  /* ---------- Save to Telegram ---------- */
+  function saveToTelegram(song, btn) {
+    var pin = "";
+    try { pin = localStorage.getItem("tg-save-pin") || ""; } catch (e) {}
+    btn.disabled = true; btn.textContent = "Saving\u2026";
+    var caption = "\uD83C\uDFB5 " + song.title +
+      (song.style ? "\nStyle: " + song.style : song.prompt ? "\n" + song.prompt : "") +
+      (song.lyrics ? "\n\n" + song.lyrics : "");
+    fetch("/api/telegram", {
+      method: "POST",
+      headers: {
+        "Content-Type": song.blob.type || "audio/mpeg",
+        "x-song-title": encodeURIComponent(song.title),
+        "x-song-caption": encodeURIComponent(caption.slice(0, 1000)),
+        "x-save-pin": pin
+      },
+      body: song.blob
+    }).then(function (r) {
+      return r.json().then(function (d) { return { ok: r.ok, status: r.status, d: d }; });
+    }).then(function (out) {
+      if (out.ok) { btn.textContent = "\u2713 Saved to Telegram"; return; }
+      if (out.status === 401) {
+        var entered = window.prompt("Enter your Telegram save PIN:");
+        if (entered) {
+          try { localStorage.setItem("tg-save-pin", entered); } catch (e) {}
+          btn.disabled = false; btn.textContent = "Telegram";
+          saveToTelegram(song, btn);
+          return;
+        }
+      }
+      btn.disabled = false; btn.textContent = "Telegram";
+      showError((out.d && out.d.error) || "Could not save to Telegram.");
+    }).catch(function () {
+      btn.disabled = false; btn.textContent = "Telegram";
+      showError("Could not reach the server to save to Telegram.");
+    });
+  }
+
   /* ---------- Library rendering ---------- */
   function renderLibrary() {
     var box = $("library");
@@ -585,7 +624,12 @@
         deleteSong(song.id).catch(function () { /* already gone from UI */ });
       });
 
-      row.appendChild(play); row.appendChild(dl); row.appendChild(lyr); row.appendChild(del);
+      var tg = document.createElement("button");
+      tg.type = "button"; tg.className = "btn"; tg.textContent = "Telegram";
+      tg.setAttribute("aria-label", "Save " + song.title + " to Telegram");
+      tg.addEventListener("click", function () { saveToTelegram(song, tg); });
+
+      row.appendChild(play); row.appendChild(dl); row.appendChild(lyr); row.appendChild(tg); row.appendChild(del);
       el.appendChild(row);
       box.appendChild(el);
     });
