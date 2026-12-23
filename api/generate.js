@@ -1,15 +1,15 @@
 // Vercel Function: POST /api/generate
-// Uses the current ACE Music API (POST /v1/tasks, model acemusic1.0).
-// The old free ACE-Step chat-completions endpoint was retired (HTTP 410).
-// No song storage here: we poll the task, download the MP3, stream it to
-// the browser, and keep nothing. (ACE keeps its own download link ~7 days.)
+// Free route: ACE-Step 1.5 on the official Hugging Face ZeroGPU Space
+// (ACE-Music/Ace-Step-v1.5) via its Gradio API. The caller's HF_TOKEN
+// carries the free daily ZeroGPU quota (~5 min GPU/day on a free account).
+// No song storage here: we call the Space, download the MP3, stream it to
+// the browser, and keep nothing.
 //
 // Required Vercel environment variable:
-//   ACE_MUSIC_API_KEY  (from the ACE Music developer console; the account
-//                       needs API credit and acemusic1.0 enabled)
+//   HF_TOKEN  (Hugging Face access token, Read type)
 // Optional:
-//   ACE_MUSIC_API_URL  (default https://api.acemusic.ai)
-//   ACE_MUSIC_MODEL    (default acemusic1.0; or acemusic1.1-preview)
+//   HF_SPACE_URL  (default https://ace-music-ace-step-v1-5.hf.space)
+//   HF_MODEL      (default acestep-v15-xl-turbo, or acestep-v15-turbo)
 
 export const config = { maxDuration: 300 };
 
@@ -23,30 +23,14 @@ function clean(value, max) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function readJson(response) {
-  const text = await response.text();
-  try { return { data: JSON.parse(text), text }; }
-  catch { return { data: null, text }; }
-}
-
-function errorMessage(status, data, text) {
-  const msg = data?.error?.message || data?.message || text?.slice(0, 300) || 'Unknown error';
-  if (status === 402) return `ACE Music API balance is empty — add API credit in the ACE console, then try again. (${msg})`;
-  if (status === 403) return `ACE Music refused the request — check the API key is enabled and the model is enabled in the ACE console. (${msg})`;
-  if (status === 401) return `ACE Music rejected the API key — check ACE_MUSIC_API_KEY in Vercel. (${msg})`;
-  return `Music service error (${status}): ${msg}`;
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'Use POST.' });
 
-  const apiKey = process.env.ACE_MUSIC_API_KEY;
-  if (!apiKey) {
+  const token = process.env.HF_TOKEN;
+  if (!token) {
     return json(res, 503, {
       error:
-        'The ACE Music API key is not configured yet. Add ACE_MUSIC_API_KEY in Vercel → Project → Settings → Environment Variables, then redeploy.'
+        'The Hugging Face token is not configured yet. Add HF_TOKEN in Vercel → Project → Settings → Environment Variables, then redeploy.'
     });
   }
 
@@ -61,85 +45,136 @@ export default async function handler(req, res) {
   const lyrics = clean(body.lyrics, 5000);
   const language = clean(body.language, 10) || 'en';
   const instrumental = body.instrumental === true;
+  const sampleMode = body.sampleMode === true || (!style && !lyrics && !!prompt);
   let duration = Number(body.duration);
-  if (!Number.isFinite(duration) || duration <= 0) duration = null;
-  if (duration) duration = Math.min(Math.max(Math.round(duration), 30), 360);
+  if (!Number.isFinite(duration) || duration <= 0) duration = 60;
+  duration = Math.min(Math.max(Math.round(duration), 10), 180);
 
-  let caption = style || prompt;
+  const caption = style || prompt;
   if (!caption) return json(res, 400, { error: 'Describe your song, or add a style and lyrics.' });
-  const langNames = { hi: 'Hindi', ur: 'Urdu/Hinglish', en: 'English' };
-  if (!instrumental && lyrics && langNames[language] && !new RegExp(langNames[language].split('/')[0], 'i').test(caption)) {
-    caption = `${caption}, ${langNames[language]} vocals`;
-  }
+  const vocalLanguage = instrumental ? 'unknown' : language;
 
-  const base = (process.env.ACE_MUSIC_API_URL || 'https://api.acemusic.ai').replace(/\/$/, '');
-  const headers = { Authorization: `Bearer ${apiKey}` };
-  const params = {
-    model: process.env.ACE_MUSIC_MODEL || 'acemusic1.0',
-    caption: caption.slice(0, 2000),
-    instrumental,
-    formats: ['mp3']
-  };
-  if (lyrics && !instrumental) params.lyrics = lyrics;
-  if (duration) params.duration_sec = duration;
+  // Positional parameters for /generation_wrapper, per the Space's
+  // /gradio_api/info (checked 2026-12-23). Defaults kept except the
+  // fields our app controls. Batch size 1 to save daily GPU quota.
+  const data = [
+    process.env.HF_MODEL || 'acestep-v15-xl-turbo', // selected_model
+    sampleMode ? 'simple' : 'custom',               // generation_mode
+    sampleMode ? prompt : '',                       // simple_query_input
+    vocalLanguage,                                  // simple_vocal_language
+    sampleMode ? '' : caption,                      // Prompt (caption)
+    instrumental ? '[Instrumental]' : lyrics,       // Lyrics
+    0,                                              // BPM (auto)
+    '',                                             // Key signature
+    '',                                             // Time signature
+    vocalLanguage,                                  // Vocal language
+    8,                                              // DiT inference steps
+    7.0,                                            // guidance
+    true,                                           // random seed
+    '-1',                                           // seed
+    null,                                           // reference audio
+    duration,                                       // audio duration (s)
+    1,                                              // batch size
+    null,                                           // source audio
+    '',                                             // audio codes
+    0,                                              // start
+    -1,                                             // end
+    'Fill the audio semantic mask based on the given conditions:',
+    1.0,                                            // cover strength
+    'text2music',                                   // task type
+    false, 0, 1,                                    // advanced toggles
+    3.0,                                            // shift
+    'ode',                                          // inference method
+    '',                                             // custom timesteps
+    'mp3',                                          // audio format
+    0.85,                                           // LM temperature
+    true,                                           // thinking
+    2.0,                                            // LM CFG scale
+    0,                                              // LM top-k
+    0.9,                                            // LM top-p
+    'NO USER INPUT',                                // LM negative prompt
+    true, true, true,                               // CoT toggles
+    false,                                          // format caption off
+    true,
+    false,                                          // get scores
+    false,                                          // get LRC
+    0.5, 8, null, [], false
+  ];
 
-  // Submit one task (idempotency key prevents double charge on retry).
-  let submit;
+  const base = (process.env.HF_SPACE_URL || 'https://ace-music-ace-step-v1-5.hf.space').replace(/\/$/, '');
+  const headers = { Authorization: `Bearer ${token}` };
+
+  // Queue the generation on the Space.
+  let queued;
   try {
-    submit = await fetch(`${base}/v1/tasks`, {
+    queued = await fetch(`${base}/gradio_api/call/generation_wrapper`, {
       method: 'POST',
-      headers: {
-        ...headers,
-        'Content-Type': 'application/json',
-        'Idempotency-Key': globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`
-      },
-      body: JSON.stringify({ capability: 'song_generate', params })
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ data })
     });
   } catch (err) {
-    return json(res, 502, { error: `Could not reach the music service: ${err.message}` });
+    return json(res, 502, { error: `Could not reach the Hugging Face Space: ${err.message}` });
   }
-  const submitted = await readJson(submit);
-  if (!submit.ok) return json(res, submit.status, { error: errorMessage(submit.status, submitted.data, submitted.text) });
+  const queuedText = await queued.text();
+  if (!queued.ok) {
+    return json(res, queued.status, {
+      error: `Hugging Face Space error (${queued.status}): ${queuedText.slice(0, 300)}`
+    });
+  }
+  let eventId;
+  try { eventId = JSON.parse(queuedText).event_id; } catch { /* handled below */ }
+  if (!eventId) return json(res, 502, { error: 'Hugging Face Space did not return a job id. Please try again.' });
 
-  let task = submitted.data || {};
-  const taskId = task.task_id;
-  if (!taskId) return json(res, 502, { error: 'Music service did not return a task id.' });
-
-  // Poll until done (Vercel function limit is 300s).
-  const deadline = Date.now() + 270000;
-  while (task.status !== 'succeeded' && task.status !== 'failed') {
-    if (Date.now() > deadline) {
-      return json(res, 504, { error: 'The song is taking longer than 4.5 minutes. Please try again with a shorter duration.' });
+  // Stream the result (server-sent events) until complete/error.
+  let result;
+  try {
+    result = await fetch(`${base}/gradio_api/call/generation_wrapper/${eventId}`, { headers });
+  } catch (err) {
+    return json(res, 502, { error: `Lost connection to the Hugging Face Space: ${err.message}` });
+  }
+  if (!result.ok) {
+    const text = await result.text();
+    return json(res, result.status, {
+      error: `Hugging Face Space error (${result.status}): ${text.slice(0, 300)}`
+    });
+  }
+  const sse = await result.text();
+  let outputs = null;
+  let failure = null;
+  for (const block of sse.split(/\n\n+/)) {
+    const event = /event:\s*(\w+)/.exec(block)?.[1];
+    const dataLine = block.split('\n').find((l) => l.startsWith('data:'));
+    if (!dataLine) continue;
+    const payload = dataLine.slice(5).trim();
+    if (event === 'complete') {
+      try { outputs = JSON.parse(payload); } catch { /* ignore */ }
+    } else if (event === 'error') {
+      failure = payload;
     }
-    await sleep(5000);
-    let poll;
-    try {
-      poll = await fetch(`${base}/v1/tasks/${encodeURIComponent(taskId)}`, { headers });
-    } catch { continue; }
-    const polled = await readJson(poll);
-    if (poll.status === 429 || poll.status >= 500) continue;
-    if (!poll.ok) return json(res, poll.status, { error: errorMessage(poll.status, polled.data, polled.text) });
-    task = polled.data || {};
   }
-
-  if (task.status !== 'succeeded') {
-    const msg = task.error?.message || 'Generation failed. Failed tasks are not charged — please try again.';
+  if (!outputs) {
+    const msg = failure && failure !== 'null'
+      ? failure.slice(0, 300)
+      : 'Generation failed — your free daily Hugging Face GPU quota may be finished. It resets every 24 hours.';
     return json(res, 502, { error: msg });
   }
 
-  const audioUrl = task.result?.songs?.[0]?.audio_url;
-  if (!audioUrl) return json(res, 502, { error: 'Music service finished without returning audio. Please try again.' });
+  // First audio output wins.
+  const audio = (Array.isArray(outputs) ? outputs : []).find(
+    (o) => o && typeof o === 'object' && (o.url || o.path)
+  );
+  if (!audio) return json(res, 502, { error: 'The Space finished without returning audio. Please try again.' });
+  const audioUrl = audio.url || `${base}/gradio_api/file=${audio.path}`;
 
-  // Download and stream the MP3 to the browser; store nothing.
-  let audio;
+  let file;
   try {
-    audio = await fetch(audioUrl);
+    file = await fetch(audioUrl, { headers });
   } catch (err) {
     return json(res, 502, { error: `Could not download the finished song: ${err.message}` });
   }
-  if (!audio.ok) return json(res, 502, { error: `Could not download the finished song (${audio.status}).` });
+  if (!file.ok) return json(res, 502, { error: `Could not download the finished song (${file.status}).` });
 
-  const mp3 = Buffer.from(await audio.arrayBuffer());
+  const mp3 = Buffer.from(await file.arrayBuffer());
   res.statusCode = 200;
   res.setHeader('Content-Type', 'audio/mpeg');
   res.setHeader('Content-Length', String(mp3.length));
