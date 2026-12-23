@@ -218,7 +218,7 @@ export default async function handler(req, res) {
   const fbLyrics = structuredLyrics || (sampleMode && !instrumental ? `[Chorus]\n${prompt}` : '');
   // Primary: official Space (Hindi + simple-mode lyrics). Fallbacks:
   // two community ACE-Step Spaces verified working anonymously 2026-12-23.
-  const colabUrl = clean(body.colabUrl, 300);
+  const colabUrl = (clean(body.colabUrl, 500).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/) || [''])[0];
   const attempts = [];
   if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/.test(colabUrl)) {
     attempts.push(() => callColab(colabUrl, clean(body.colabSecret, 100), {
