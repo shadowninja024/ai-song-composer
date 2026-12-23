@@ -162,6 +162,9 @@
   .song .btn{min-height:42px;padding:8px 13px;font-size:.88rem}
   .lib-note{color:var(--faint);font-size:.84rem;margin:14px 0 0}
   .hidden{display:none!important}
+  .quota-note{display:flex;align-items:center;gap:8px;margin-top:10px;padding:10px 14px;border:1px solid var(--border,#333);border-radius:12px;font-size:.92rem}
+  .quota-bar{flex:1;height:8px;border-radius:99px;background:rgba(127,127,127,.25);overflow:hidden}
+  .quota-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,#7c5cff,#00c2a8);transition:width .5s}
 </style>
 </head>
 <body>
@@ -173,6 +176,10 @@
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
       Songs are stored only in this browser — nothing is kept on the server.
     </span>
+    <div class="quota-note" id="quota-note" aria-live="polite">
+      <span id="quota-text">Checking free GPU time…</span>
+      <span class="quota-bar"><span class="quota-fill" id="quota-fill" style="display:block;width:0%"></span></span>
+    </div>
   </div>
 
   <div class="layout">
@@ -659,7 +666,7 @@
         createdAt: Date.now(),
         blob: result.blob.type ? result.blob : new Blob([result.blob], { type: "audio/mpeg" })
       };
-      songs.unshift(song);
+      songs.unshift(song); loadQuota();
       playSong(song, true);
       $("player-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
       return saveSong(song).catch(function () {
@@ -670,13 +677,35 @@
       if (err && err.name === "AbortError") {
         showError("Cancelled. No song was created — tap Create whenever you’re ready.");
       } else {
-        showError((err && err.message) ? err.message : "Something went wrong while creating your song. Please try again.");
+        showError((err && err.message) ? err.message : "Something went wrong while creating your song. Please try again."); loadQuota();
       }
     }).then(function () {
       setGenerating(false);
       aborter = null;
     });
   });
+
+
+  /* ---------- Free GPU quota ---------- */
+  function fmtGpu(sec) {
+    sec = Math.max(0, Math.round(sec));
+    if (sec < 60) return sec + "s";
+    return Math.floor(sec / 60) + "m " + (sec % 60) + "s";
+  }
+  function loadQuota() {
+    fetch("/api/quota").then(function (r) { return r.json(); }).then(function (q) {
+      var t = $("quota-text"), f = $("quota-fill");
+      if (!t || q.remaining == null) { if (t) t.textContent = "Free GPU time: unknown"; return; }
+      var songs = Math.floor(q.remaining / 30);
+      var reset = q.resets_at ? " \u00b7 resets " + new Date(q.resets_at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "";
+      t.textContent = "\u26a1 Free GPU left today: " + fmtGpu(q.remaining) + " of " + fmtGpu(q.base || q.remaining) +
+        " (\u2248 " + songs + " \u00d7 30s songs)" + reset;
+      if (f && q.base) f.style.width = Math.min(100, Math.round(q.remaining / q.base * 100)) + "%";
+    }).catch(function () {
+      var t = $("quota-text"); if (t) t.textContent = "Free GPU time: could not check";
+    });
+  }
+  loadQuota();
 
   /* ---------- Init ---------- */
   openDb().then(function (ok) {
