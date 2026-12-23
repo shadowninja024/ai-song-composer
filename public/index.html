@@ -942,7 +942,7 @@
       if (d.colab && d.colab.connected) {
         t.textContent = "🟢 Backend GPU: Colab connected & live (" + d.colab.gpu + ") — songs generate here";
       } else {
-        t.textContent = "🔴 Backend GPU: Colab offline (" + ((d.colab && d.colab.reason) || "unknown") + ") — check the pasted URL ends with trycloudflare.com";
+        t.textContent = "🔴 Backend GPU: Colab offline (" + ((d.colab && d.colab.reason) || "unknown") + ") — check the pasted Colab URL";
       }
     }).catch(function () {
       t.textContent = "🔴 Backend GPU: Colab offline — using Hugging Face fallback";
