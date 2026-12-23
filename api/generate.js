@@ -120,6 +120,17 @@ async function callSpace(base, endpoint, data, headers) {
   return { buffer: Buffer.from(await file.arrayBuffer()), contentType: file.headers.get('content-type') || 'audio/mpeg' };
 }
 
+
+async function callColab(url, secret, payload) {
+  const res = await fetch(`${url.replace(/\/$/, '')}/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-colab-secret': secret || '' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error(`Colab server error (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  return { buffer: Buffer.from(await res.arrayBuffer()), contentType: 'audio/wav', source: 'colab' };
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'Use POST.' });
 
@@ -207,13 +218,21 @@ export default async function handler(req, res) {
   const fbLyrics = structuredLyrics || (sampleMode && !instrumental ? `[Chorus]\n${prompt}` : '');
   // Primary: official Space (Hindi + simple-mode lyrics). Fallbacks:
   // two community ACE-Step Spaces verified working anonymously 2026-12-23.
-  const attempts = [
+  const colabUrl = clean(body.colabUrl, 300);
+  const attempts = [];
+  if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/?$/.test(colabUrl)) {
+    attempts.push(() => callColab(colabUrl, clean(body.colabSecret, 100), {
+      caption, lyrics: fbLyrics, duration, bpm,
+      language: vocalLanguage === 'unknown' ? 'en' : vocalLanguage
+    }));
+  }
+  attempts.push(
     () => callSpace(base, 'generation_wrapper', data, headers).then((r) => ({ ...r, source: 'official' })),
     () => callSpace('https://johnblick187-tk-ace-step.hf.space', 'compose',
       [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, 'xl-turbo', 16, 3, -1, true, 0.7, 1.5, 0.85], headers).then((r) => ({ ...r, source: 'community-1' })),
     () => callSpace('https://dlayy-ace-step-15-demo.hf.space', 'generate',
       [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, true, 16, -1], headers).then((r) => ({ ...r, source: 'community-2' }))
-  ];
+  );
   let lastError = null;
   for (const attempt of attempts) {
     try {

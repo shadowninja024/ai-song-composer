@@ -100,7 +100,7 @@
   .switch input:checked + .track::after{transform:translateX(22px)}
   .switch input:focus-visible + .track{outline:2px solid var(--accent-2);outline-offset:2px}
 
-  .create{
+  .colab-box{margin:14px 0;border:1px solid var(--line,#333);border-radius:12px;padding:10px 12px}.colab-box summary{cursor:pointer;font-weight:600}.create{
     width:100%;min-height:58px;border:0;border-radius:14px;
     background:linear-gradient(92deg,var(--accent),var(--accent-2));color:var(--accent-ink);
     font-size:1.08rem;font-weight:800;letter-spacing:.01em;
@@ -261,6 +261,16 @@
           </span>
         </label>
 
+
+        <details class="colab-box">
+          <summary>🖥️ Colab GPU (optional — bypass Hugging Face quota)</summary>
+          <p class="hint">Run the Colab notebook, then paste the URL + secret it prints. Songs generate on your Colab GPU while that tab stays open.</p>
+          <label class="field"><span>Colab URL</span>
+            <input type="url" id="colab-url" placeholder="https://xxxx.trycloudflare.com" autocomplete="off" /></label>
+          <label class="field"><span>Colab secret</span>
+            <input type="text" id="colab-secret" placeholder="secret from notebook" autocomplete="off" /></label>
+        </details>
+
         <button type="submit" class="create" id="create-btn">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
           Create song
@@ -413,7 +423,7 @@
   }
   function metaLine(song) {
     var bits = [song.language, song.duration + "s"];
-    if (song.source) bits.push(song.source === "official" ? "official model" : "community model");
+    if (song.source) bits.push(song.source === "official" ? "official model" : song.source === "colab" ? "Colab GPU" : "community model");
     if (song.instrumental) bits.push("Instrumental");
     bits.push(fmtDate(song.createdAt));
     return bits.join(" · ");
@@ -798,6 +808,18 @@
     hideError();
   });
 
+
+  /* ---------- Colab GPU settings (remembered in this browser) ---------- */
+  try {
+    $("colab-url").value = localStorage.getItem("colab-url") || "";
+    $("colab-secret").value = localStorage.getItem("colab-secret") || "";
+  } catch (e) {}
+  ["colab-url", "colab-secret"].forEach(function (id) {
+    $(id).addEventListener("change", function () {
+      try { localStorage.setItem(id, $(id).value.trim()); } catch (e) {}
+    });
+  });
+
   /* ---------- Generate ---------- */
   $("create-form").addEventListener("submit", function (event) {
     event.preventDefault();
@@ -816,7 +838,7 @@
         $("prompt").focus();
         return;
       }
-      payload = { prompt: prompt, sampleMode: true, language: language, duration: duration, instrumental: instrumental };
+      payload = { prompt: prompt, sampleMode: true, language: language, duration: duration, instrumental: instrumental, colabUrl: $("colab-url").value.trim(), colabSecret: $("colab-secret").value.trim() };
       draft = { title: "", prompt: prompt, style: "", lyrics: "" };
     } else {
       var style = $("style").value.trim();
@@ -831,7 +853,7 @@
         $("lyrics").focus();
         return;
       }
-      payload = { style: style, lyrics: lyrics, language: language, duration: duration, instrumental: instrumental };
+      payload = { style: style, lyrics: lyrics, language: language, duration: duration, instrumental: instrumental, colabUrl: $("colab-url").value.trim(), colabSecret: $("colab-secret").value.trim() };
       draft = { title: $("title").value.trim(), prompt: "", style: style, lyrics: lyrics };
     }
 
