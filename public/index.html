@@ -316,6 +316,7 @@
   </div>
 </main>
 
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
 <script>
 (function () {
   "use strict";
@@ -520,6 +521,45 @@
 
 
   /* ---------- Save to Telegram ---------- */
+  // WAV/FLAC songs can exceed Vercel's 4.5 MB request limit; re-encode to
+  // 128 kbps MP3 in the browser first (also nicer in Telegram).
+  function toMp3(blob) {
+    if ((blob.type || "").indexOf("mpeg") >= 0 || blob.size < 3.5 * 1024 * 1024) {
+      return Promise.resolve(blob);
+    }
+    if (typeof lamejs === "undefined") return Promise.resolve(blob);
+    return blob.arrayBuffer().then(function (buf) {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      var ctx = new Ctx();
+      return ctx.decodeAudioData(buf).then(function (audio) {
+        var channels = Math.min(2, audio.numberOfChannels);
+        var enc = new lamejs.Mp3Encoder(channels, audio.sampleRate, 128);
+        var left = audio.getChannelData(0);
+        var right = channels > 1 ? audio.getChannelData(1) : null;
+        var parts = [], block = 1152;
+        function toInt16(data, start, len) {
+          var out = new Int16Array(len);
+          for (var i = 0; i < len; i++) {
+            var v = Math.max(-1, Math.min(1, data[start + i] || 0));
+            out[i] = v < 0 ? v * 32768 : v * 32767;
+          }
+          return out;
+        }
+        for (var i = 0; i < left.length; i += block) {
+          var len = Math.min(block, left.length - i);
+          var chunk = channels > 1
+            ? enc.encodeBuffer(toInt16(left, i, len), toInt16(right, i, len))
+            : enc.encodeBuffer(toInt16(left, i, len));
+          if (chunk.length) parts.push(new Uint8Array(chunk));
+        }
+        var end = enc.flush();
+        if (end.length) parts.push(new Uint8Array(end));
+        ctx.close();
+        return new Blob(parts, { type: "audio/mpeg" });
+      });
+    }).catch(function () { return blob; });
+  }
+
   function saveToTelegram(song, btn) {
     var pin = "";
     try { pin = localStorage.getItem("tg-save-pin") || ""; } catch (e) {}
@@ -527,17 +567,22 @@
     var caption = "\uD83C\uDFB5 " + song.title +
       (song.style ? "\nStyle: " + song.style : song.prompt ? "\n" + song.prompt : "") +
       (song.lyrics ? "\n\n" + song.lyrics : "");
-    fetch("/api/telegram", {
-      method: "POST",
-      headers: {
-        "Content-Type": song.blob.type || "audio/mpeg",
-        "x-song-title": encodeURIComponent(song.title),
-        "x-song-caption": encodeURIComponent(caption.slice(0, 1000)),
-        "x-save-pin": pin
-      },
-      body: song.blob
+    toMp3(song.blob).then(function (mp3) {
+      return fetch("/api/telegram", {
+        method: "POST",
+        headers: {
+          "Content-Type": mp3.type || "audio/mpeg",
+          "x-song-title": encodeURIComponent(song.title),
+          "x-song-caption": encodeURIComponent(caption.slice(0, 1000)),
+          "x-save-pin": pin
+        },
+        body: mp3
+      });
     }).then(function (r) {
-      return r.json().then(function (d) { return { ok: r.ok, status: r.status, d: d }; });
+      return r.text().then(function (t) {
+        var d = null; try { d = JSON.parse(t); } catch (e) {}
+        return { ok: r.ok, status: r.status, d: d };
+      });
     }).then(function (out) {
       if (out.ok) { btn.textContent = "\u2713 Saved to Telegram"; return; }
       if (out.status === 401) {
@@ -550,7 +595,7 @@
         }
       }
       btn.disabled = false; btn.textContent = "Telegram";
-      showError((out.d && out.d.error) || "Could not save to Telegram.");
+      showError((out.d && out.d.error) || ("Could not save to Telegram (server said " + out.status + ")."));
     }).catch(function () {
       btn.disabled = false; btn.textContent = "Telegram";
       showError("Could not reach the server to save to Telegram.");
