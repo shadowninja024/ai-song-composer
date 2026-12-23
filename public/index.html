@@ -180,6 +180,10 @@
       <span id="quota-text">Checking free GPU time…</span>
       <span class="quota-bar"><span class="quota-fill" id="quota-fill" style="display:block;width:0%"></span></span>
     </div>
+    <div class="quota-note" id="backend-note" aria-live="polite">
+      <span id="backend-text">🖥️ Backend GPU: checking…</span>
+      <button type="button" id="backend-refresh" class="btn" style="margin-left:auto">↻ Check</button>
+    </div>
   </div>
 
   <div class="layout">
@@ -817,6 +821,7 @@
   ["colab-url", "colab-secret"].forEach(function (id) {
     $(id).addEventListener("change", function () {
       try { localStorage.setItem(id, $(id).value.trim()); } catch (e) {}
+      if (id === "colab-url") checkBackend();
     });
   });
 
@@ -899,7 +904,7 @@
         createdAt: Date.now(),
         blob: result.blob.type ? result.blob : new Blob([result.blob], { type: "audio/mpeg" })
       };
-      songs.unshift(song); loadQuota();
+      songs.unshift(song); loadQuota(); checkBackend();
       playSong(song, true);
       $("player-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
       return saveSong(song).catch(function () {
@@ -918,6 +923,33 @@
     });
   });
 
+
+
+  /* ---------- Backend GPU status ---------- */
+  function checkBackend() {
+    var t = $("backend-text");
+    var url = "";
+    try { url = ($("colab-url").value || "").trim(); } catch (e) {}
+    if (!url) {
+      t.textContent = "🖥️ Backend GPU: Hugging Face (Colab not connected)";
+      return;
+    }
+    t.textContent = "🖥️ Backend GPU: checking Colab…";
+    fetch("/api/status", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ colabUrl: url })
+    }).then(function (r) { return r.json(); }).then(function (d) {
+      if (d.colab && d.colab.connected) {
+        t.textContent = "🟢 Backend GPU: Colab connected & live (" + d.colab.gpu + ") — songs generate here";
+      } else {
+        t.textContent = "🔴 Backend GPU: Colab offline — using Hugging Face fallback";
+      }
+    }).catch(function () {
+      t.textContent = "🔴 Backend GPU: Colab offline — using Hugging Face fallback";
+    });
+  }
+  document.getElementById("backend-refresh").addEventListener("click", checkBackend);
+  setInterval(checkBackend, 60000);
 
   /* ---------- Free GPU quota ---------- */
   function fmtGpu(sec) {
