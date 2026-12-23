@@ -413,6 +413,7 @@
   }
   function metaLine(song) {
     var bits = [song.language, song.duration + "s"];
+    if (song.source) bits.push(song.source === "official" ? "official model" : "community model");
     if (song.instrumental) bits.push("Instrumental");
     bits.push(fmtDate(song.createdAt));
     return bits.join(" · ");
@@ -519,6 +520,78 @@
     if (s) downloadBlob(new Blob([lyricsText(s)], { type: "text/plain" }), fileName(s.title, "txt"));
   });
 
+
+
+  /* ---------- Mastering: gentle EQ + compression + loudness ---------- */
+  function encodeMp3(audio, kbps) {
+    var channels = Math.min(2, audio.numberOfChannels);
+    var enc = new lamejs.Mp3Encoder(channels, audio.sampleRate, kbps);
+    var left = audio.getChannelData(0);
+    var right = channels > 1 ? audio.getChannelData(1) : null;
+    var parts = [], block = 1152;
+    function toInt16(data, start, len) {
+      var out = new Int16Array(len);
+      for (var i = 0; i < len; i++) {
+        var v = Math.max(-1, Math.min(1, data[start + i] || 0));
+        out[i] = v < 0 ? v * 32768 : v * 32767;
+      }
+      return out;
+    }
+    for (var i = 0; i < left.length; i += block) {
+      var len = Math.min(block, left.length - i);
+      var chunk = channels > 1
+        ? enc.encodeBuffer(toInt16(left, i, len), toInt16(right, i, len))
+        : enc.encodeBuffer(toInt16(left, i, len));
+      if (chunk.length) parts.push(new Uint8Array(chunk));
+    }
+    var end = enc.flush();
+    if (end.length) parts.push(new Uint8Array(end));
+    return new Blob(parts, { type: "audio/mpeg" });
+  }
+
+  function masterAudio(blob) {
+    if (typeof lamejs === "undefined") return Promise.resolve(blob);
+    return blob.arrayBuffer().then(function (buf) {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      var ctx = new Ctx();
+      return ctx.decodeAudioData(buf).then(function (audio) {
+        ctx.close();
+        var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+        var off = new Offline(2, audio.length, audio.sampleRate);
+        var src = off.createBufferSource(); src.buffer = audio;
+        var lows = off.createBiquadFilter();
+        lows.type = "lowshelf"; lows.frequency.value = 120; lows.gain.value = 1.5;
+        var highs = off.createBiquadFilter();
+        highs.type = "highshelf"; highs.frequency.value = 8000; highs.gain.value = 2;
+        var comp = off.createDynamicsCompressor();
+        comp.threshold.value = -18; comp.knee.value = 20;
+        comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.25;
+        var gain = off.createGain(); gain.gain.value = 1.15;
+        src.connect(lows); lows.connect(highs); highs.connect(comp);
+        comp.connect(gain); gain.connect(off.destination);
+        src.start();
+        return off.startRendering();
+      }).then(function (rendered) {
+        // Normalize peak to -1 dB so songs play at a consistent loudness.
+        var peak = 0;
+        for (var ch = 0; ch < rendered.numberOfChannels; ch++) {
+          var d = rendered.getChannelData(ch);
+          for (var i = 0; i < d.length; i += 16) {
+            var a = Math.abs(d[i]); if (a > peak) peak = a;
+          }
+        }
+        if (peak > 0) {
+          var scale = 0.89 / peak;
+          if (scale < 0.5) scale = 0.5; if (scale > 2) scale = 2;
+          for (var c = 0; c < rendered.numberOfChannels; c++) {
+            var data = rendered.getChannelData(c);
+            for (var j = 0; j < data.length; j++) data[j] *= scale;
+          }
+        }
+        return encodeMp3(rendered, 192);
+      });
+    }).catch(function () { return blob; });
+  }
 
   /* ---------- Save to Telegram ---------- */
   // WAV/FLAC songs can exceed Vercel's 4.5 MB request limit; re-encode to
@@ -741,9 +814,12 @@
         });
       }
       var headerTitle = res.headers.get("x-song-title") || "";
+      var source = res.headers.get("x-song-source") || "";
       return res.blob().then(function (blob) {
         if (!blob || blob.size === 0) throw new Error("The song came back empty. Please try again.");
-        return { blob: blob, headerTitle: headerTitle };
+        return masterAudio(blob).then(function (mastered) {
+          return { blob: mastered, headerTitle: headerTitle, source: source };
+        });
       });
     }).then(function (result) {
       var song = {
@@ -752,6 +828,7 @@
         title: draft.title || result.headerTitle || deriveTitle(draft.prompt || draft.style || "Untitled song"),
         prompt: draft.prompt, style: draft.style, lyrics: draft.lyrics,
         language: language, duration: duration, instrumental: instrumental,
+        source: result.source || "",
         createdAt: Date.now(),
         blob: result.blob.type ? result.blob : new Blob([result.blob], { type: "audio/mpeg" })
       };

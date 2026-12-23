@@ -24,6 +24,70 @@ function clean(value, max) {
 }
 
 
+
+const LANG_CODES = {
+  english: 'en', hindi: 'hi', 'hinglish / urdu': 'ur', urdu: 'ur', punjabi: 'pa',
+  bengali: 'bn', tamil: 'ta', telugu: 'te', spanish: 'es', arabic: 'ar',
+  french: 'fr', portuguese: 'pt', korean: 'ko', japanese: 'ja'
+};
+function langCode(value) {
+  const v = String(value || '').trim().toLowerCase();
+  return LANG_CODES[v] || (/^[a-z]{2}$/.test(v) ? v : 'en');
+}
+
+// Layer a professional production description onto the user's caption:
+// ACE-Step follows concrete sound/production tags far better than a
+// bare genre sentence.
+function enhanceCaption(caption, instrumental) {
+  const c = caption.trim().replace(/\.+$/, '');
+  const lower = c.toLowerCase();
+  const extras = [];
+  if (!/studio|polished|hi-fi|hifi|professional|mastered/.test(lower)) {
+    extras.push(lower.includes('lo-fi') || lower.includes('lofi')
+      ? 'warm analog production, clean balanced mix'
+      : 'studio-polished production, wide stereo mix, rich detailed arrangement');
+  }
+  if (!instrumental && !/vocal|voice|singer|singing/.test(lower)) {
+    extras.push('clear upfront lead vocal with natural human phrasing and emotional dynamics');
+  } else if (!instrumental) {
+    extras.push('clear upfront lead vocal, natural human phrasing, expressive dynamics');
+  }
+  if (!/build|chorus|drop|climax|verse/.test(lower)) {
+    extras.push('starts intimate, builds into a powerful memorable chorus');
+  }
+  return extras.length ? `${c}, ${extras.join(', ')}` : c;
+}
+
+function inferBpm(caption) {
+  const c = caption.toLowerCase();
+  const m = c.match(/(\d{2,3})\s*bpm/);
+  if (m) return Math.min(190, Math.max(50, Number(m[1])));
+  if (/lo-?fi|chill|ballad|sad|slow|romantic|acoustic/.test(c)) return 76;
+  if (/cinematic|epic|orchestral|trailer/.test(c)) return 90;
+  if (/punjabi|bhangra/.test(c)) return 100;
+  if (/rap|hip.?hop|trap/.test(c)) return 90;
+  if (/edm|dance|house|techno|club/.test(c)) return 124;
+  if (/rock|metal|punk/.test(c)) return 132;
+  if (/pop|upbeat|happy|party/.test(c)) return 112;
+  return 96;
+}
+
+// Give untagged lyrics a verse/chorus structure the model can follow.
+function structureLyrics(lyrics) {
+  const text = lyrics.trim();
+  if (!text || /\[(verse|chorus|bridge|intro|hook)/i.test(text)) return text;
+  const paras = text.split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+  if (paras.length >= 2) {
+    return paras.map((para, i) => `[${i === 1 ? 'Chorus' : 'Verse'}]\n${para}`).join('\n\n');
+  }
+  const lines = text.split('\n').map((x) => x.trim()).filter(Boolean);
+  if (lines.length >= 6) {
+    const half = Math.ceil(lines.length / 2);
+    return `[Verse]\n${lines.slice(0, half).join('\n')}\n\n[Chorus]\n${lines.slice(half).join('\n')}`;
+  }
+  return `[Chorus]\n${text}`;
+}
+
 async function callSpace(base, endpoint, data, headers) {
   const queued = await fetch(`${base}/gradio_api/call/${endpoint}`, {
     method: 'POST',
@@ -76,14 +140,16 @@ export default async function handler(req, res) {
   const prompt = clean(body.prompt, 2000);
   const style = clean(body.style, 2000);
   const lyrics = clean(body.lyrics, 5000);
-  const language = clean(body.language, 10) || 'en';
+  const language = langCode(clean(body.language, 30));
   const instrumental = body.instrumental === true;
   const sampleMode = body.sampleMode === true || (!style && !lyrics && !!prompt);
   let duration = Number(body.duration);
   if (!Number.isFinite(duration) || duration <= 0) duration = 60;
   duration = Math.min(Math.max(Math.round(duration), 10), 180);
 
-  const caption = style || prompt;
+  const caption = enhanceCaption(style || prompt, instrumental);
+  const bpm = inferBpm(caption);
+  const structuredLyrics = instrumental ? '[Instrumental]' : structureLyrics(lyrics);
   if (!caption) return json(res, 400, { error: 'Describe your song, or add a style and lyrics.' });
   const vocalLanguage = instrumental ? 'unknown' : language;
 
@@ -93,15 +159,15 @@ export default async function handler(req, res) {
   const data = [
     process.env.HF_MODEL || 'acestep-v15-xl-turbo', // selected_model
     sampleMode ? 'simple' : 'custom',               // generation_mode
-    sampleMode ? prompt : '',                       // simple_query_input
+    sampleMode ? caption : '',                      // simple_query_input
     vocalLanguage,                                  // simple_vocal_language
     sampleMode ? '' : caption,                      // Prompt (caption)
-    instrumental ? '[Instrumental]' : lyrics,       // Lyrics
-    0,                                              // BPM (auto)
+    structuredLyrics,                               // Lyrics
+    bpm,                                            // BPM
     '',                                             // Key signature
-    '',                                             // Time signature
+    '4',                                            // Time signature
     vocalLanguage,                                  // Vocal language
-    8,                                              // DiT inference steps
+    16,                                             // DiT inference steps (quality)
     7.0,                                            // guidance
     true,                                           // random seed
     '-1',                                           // seed
@@ -120,11 +186,11 @@ export default async function handler(req, res) {
     'ode',                                          // inference method
     '',                                             // custom timesteps
     'mp3',                                          // audio format
-    0.85,                                           // LM temperature
+    0.7,                                            // LM temperature
     true,                                           // thinking
-    2.0,                                            // LM CFG scale
+    1.5,                                            // LM CFG scale
     0,                                              // LM top-k
-    0.9,                                            // LM top-p
+    0.85,                                           // LM top-p
     'NO USER INPUT',                                // LM negative prompt
     true, true, true,                               // CoT toggles
     false,                                          // format caption off
@@ -137,25 +203,26 @@ export default async function handler(req, res) {
   const base = (process.env.HF_SPACE_URL || 'https://ace-music-ace-step-v1-5.hf.space').replace(/\/$/, '');
   const headers = { Authorization: `Bearer ${token}` };
   const fbLang = ['en','zh','ja','ko','es','fr','de','it','pt','ru'].includes(vocalLanguage) ? vocalLanguage : 'unknown';
-  const fbCaption = sampleMode ? prompt : caption;
-  const fbLyrics = instrumental ? '[Instrumental]' : lyrics;
+  const fbCaption = caption;
+  const fbLyrics = structuredLyrics || (sampleMode && !instrumental ? `[Chorus]\n${prompt}` : '');
   // Primary: official Space (Hindi + simple-mode lyrics). Fallbacks:
   // two community ACE-Step Spaces verified working anonymously 2026-12-23.
   const attempts = [
-    () => callSpace(base, 'generation_wrapper', data, headers),
+    () => callSpace(base, 'generation_wrapper', data, headers).then((r) => ({ ...r, source: 'official' })),
     () => callSpace('https://johnblick187-tk-ace-step.hf.space', 'compose',
-      [fbCaption, fbLyrics, instrumental, duration, 0, '', '', fbLang, 'xl-turbo', 8, 3, -1, true, 0.85, 2, 0.9], headers),
+      [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, 'xl-turbo', 16, 3, -1, true, 0.7, 1.5, 0.85], headers).then((r) => ({ ...r, source: 'community-1' })),
     () => callSpace('https://dlayy-ace-step-15-demo.hf.space', 'generate',
-      [fbCaption, fbLyrics, instrumental, duration, 0, '', '', fbLang, true, 8, -1], headers)
+      [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, true, 16, -1], headers).then((r) => ({ ...r, source: 'community-2' }))
   ];
   let lastError = null;
   for (const attempt of attempts) {
     try {
-      const { buffer, contentType } = await attempt();
+      const { buffer, contentType, source } = await attempt();
       res.statusCode = 200;
       res.setHeader('Content-Type', contentType);
       res.setHeader('Content-Length', String(buffer.length));
       res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Song-Source', source || 'unknown');
       const chunk = 64 * 1024;
       for (let i = 0; i < buffer.length; i += chunk) res.write(buffer.subarray(i, i + chunk));
       res.end();
