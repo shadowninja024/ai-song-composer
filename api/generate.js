@@ -23,6 +23,39 @@ function clean(value, max) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
+
+async function callSpace(base, endpoint, data, headers) {
+  const queued = await fetch(`${base}/gradio_api/call/${endpoint}`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data })
+  });
+  const queuedText = await queued.text();
+  if (!queued.ok) throw new Error(`${base} error (${queued.status}): ${queuedText.slice(0, 200)}`);
+  let eventId;
+  try { eventId = JSON.parse(queuedText).event_id; } catch { /* below */ }
+  if (!eventId) throw new Error(`${base} did not return a job id`);
+  const result = await fetch(`${base}/gradio_api/call/${endpoint}/${eventId}`, { headers });
+  if (!result.ok) throw new Error(`${base} error (${result.status}): ${(await result.text()).slice(0, 200)}`);
+  const sse = await result.text();
+  let outputs = null, failure = null;
+  for (const block of sse.split(/\n\n+/)) {
+    const event = /event:\s*(\w+)/.exec(block)?.[1];
+    const line = block.split('\n').find((l) => l.startsWith('data:'));
+    if (!line) continue;
+    const payload = line.slice(5).trim();
+    if (event === 'complete') { try { outputs = JSON.parse(payload); } catch { /* ignore */ } }
+    else if (event === 'error') failure = payload;
+  }
+  if (!outputs) throw new Error(failure && failure !== 'null' ? failure.slice(0, 300) : `${base} generation failed (quota?)`);
+  const audio = (Array.isArray(outputs) ? outputs : []).find((o) => o && typeof o === 'object' && (o.url || o.path));
+  if (!audio) throw new Error(`${base} finished without audio`);
+  const audioUrl = audio.url || `${base}/gradio_api/file=${audio.path}`;
+  const file = await fetch(audioUrl, { headers });
+  if (!file.ok) throw new Error(`download failed (${file.status})`);
+  return { buffer: Buffer.from(await file.arrayBuffer()), contentType: file.headers.get('content-type') || 'audio/mpeg' };
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return json(res, 405, { error: 'Use POST.' });
 
@@ -103,83 +136,33 @@ export default async function handler(req, res) {
 
   const base = (process.env.HF_SPACE_URL || 'https://ace-music-ace-step-v1-5.hf.space').replace(/\/$/, '');
   const headers = { Authorization: `Bearer ${token}` };
-
-  // Queue the generation on the Space.
-  let queued;
-  try {
-    queued = await fetch(`${base}/gradio_api/call/generation_wrapper`, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data })
-    });
-  } catch (err) {
-    return json(res, 502, { error: `Could not reach the Hugging Face Space: ${err.message}` });
+  const fbLang = ['en','zh','ja','ko','es','fr','de','it','pt','ru'].includes(vocalLanguage) ? vocalLanguage : 'unknown';
+  const fbCaption = sampleMode ? prompt : caption;
+  const fbLyrics = instrumental ? '[Instrumental]' : lyrics;
+  // Primary: official Space (Hindi + simple-mode lyrics). Fallbacks:
+  // two community ACE-Step Spaces verified working anonymously 2026-12-23.
+  const attempts = [
+    () => callSpace(base, 'generation_wrapper', data, headers),
+    () => callSpace('https://johnblick187-tk-ace-step.hf.space', 'compose',
+      [fbCaption, fbLyrics, instrumental, duration, 0, '', '', fbLang, 'xl-turbo', 8, 3, -1, true, 0.85, 2, 0.9], headers),
+    () => callSpace('https://dlayy-ace-step-15-demo.hf.space', 'generate',
+      [fbCaption, fbLyrics, instrumental, duration, 0, '', '', fbLang, true, 8, -1], headers)
+  ];
+  let lastError = null;
+  for (const attempt of attempts) {
+    try {
+      const { buffer, contentType } = await attempt();
+      res.statusCode = 200;
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Length', String(buffer.length));
+      res.setHeader('Cache-Control', 'no-store');
+      const chunk = 64 * 1024;
+      for (let i = 0; i < buffer.length; i += chunk) res.write(buffer.subarray(i, i + chunk));
+      res.end();
+      return;
+    } catch (err) { lastError = err; }
   }
-  const queuedText = await queued.text();
-  if (!queued.ok) {
-    return json(res, queued.status, {
-      error: `Hugging Face Space error (${queued.status}): ${queuedText.slice(0, 300)}`
-    });
-  }
-  let eventId;
-  try { eventId = JSON.parse(queuedText).event_id; } catch { /* handled below */ }
-  if (!eventId) return json(res, 502, { error: 'Hugging Face Space did not return a job id. Please try again.' });
-
-  // Stream the result (server-sent events) until complete/error.
-  let result;
-  try {
-    result = await fetch(`${base}/gradio_api/call/generation_wrapper/${eventId}`, { headers });
-  } catch (err) {
-    return json(res, 502, { error: `Lost connection to the Hugging Face Space: ${err.message}` });
-  }
-  if (!result.ok) {
-    const text = await result.text();
-    return json(res, result.status, {
-      error: `Hugging Face Space error (${result.status}): ${text.slice(0, 300)}`
-    });
-  }
-  const sse = await result.text();
-  let outputs = null;
-  let failure = null;
-  for (const block of sse.split(/\n\n+/)) {
-    const event = /event:\s*(\w+)/.exec(block)?.[1];
-    const dataLine = block.split('\n').find((l) => l.startsWith('data:'));
-    if (!dataLine) continue;
-    const payload = dataLine.slice(5).trim();
-    if (event === 'complete') {
-      try { outputs = JSON.parse(payload); } catch { /* ignore */ }
-    } else if (event === 'error') {
-      failure = payload;
-    }
-  }
-  if (!outputs) {
-    const msg = failure && failure !== 'null'
-      ? failure.slice(0, 300)
-      : 'Generation failed — your free daily Hugging Face GPU quota may be finished. It resets every 24 hours.';
-    return json(res, 502, { error: msg });
-  }
-
-  // First audio output wins.
-  const audio = (Array.isArray(outputs) ? outputs : []).find(
-    (o) => o && typeof o === 'object' && (o.url || o.path)
-  );
-  if (!audio) return json(res, 502, { error: 'The Space finished without returning audio. Please try again.' });
-  const audioUrl = audio.url || `${base}/gradio_api/file=${audio.path}`;
-
-  let file;
-  try {
-    file = await fetch(audioUrl, { headers });
-  } catch (err) {
-    return json(res, 502, { error: `Could not download the finished song: ${err.message}` });
-  }
-  if (!file.ok) return json(res, 502, { error: `Could not download the finished song (${file.status}).` });
-
-  const mp3 = Buffer.from(await file.arrayBuffer());
-  res.statusCode = 200;
-  res.setHeader('Content-Type', 'audio/mpeg');
-  res.setHeader('Content-Length', String(mp3.length));
-  res.setHeader('Cache-Control', 'no-store');
-  const chunk = 64 * 1024;
-  for (let i = 0; i < mp3.length; i += chunk) res.write(mp3.subarray(i, i + chunk));
-  res.end();
+  return json(res, 502, {
+    error: `All free Hugging Face Spaces failed — daily GPU quota may be finished (resets every 24 hours). Last error: ${lastError?.message || 'unknown'}`
+  });
 }
