@@ -695,7 +695,17 @@
   function loadQuota() {
     fetch("/api/quota").then(function (r) { return r.json(); }).then(function (q) {
       var t = $("quota-text"), f = $("quota-fill");
-      if (!t || q.remaining == null) { if (t) t.textContent = "Free GPU time: unknown"; return; }
+      if (!t || q.remaining == null) {
+        // Estimate from songs made in this browser in the last 24h
+        // (~0.8 GPU-seconds per song-second, measured on the Spaces).
+        var cutoff = Date.now() - 24 * 3600 * 1000, used = 0;
+        (songs || []).forEach(function (sg) { if (sg.createdAt > cutoff) used += (sg.duration || 60) * 0.8; });
+        var left = Math.max(0, 300 - used);
+        if (t) t.textContent = "\u26a1 Free GPU left today: \u2248" + fmtGpu(left) + " of 5m 0s (\u2248 " +
+          Math.floor(left / 30) + " \u00d7 30s songs, estimated)";
+        if (f) f.style.width = Math.round(left / 300 * 100) + "%";
+        return;
+      }
       var songs = Math.floor(q.remaining / 30);
       var reset = q.resets_at ? " \u00b7 resets " + new Date(q.resets_at).toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}) : "";
       t.textContent = "\u26a1 Free GPU left today: " + fmtGpu(q.remaining) + " of " + fmtGpu(q.base || q.remaining) +
@@ -715,7 +725,7 @@
       renderLibrary();
       return;
     }
-    return loadLibrary().then(renderLibrary);
+    return loadLibrary().then(function(){ renderLibrary(); loadQuota(); });
   });
 })();
 </script>
