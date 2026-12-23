@@ -121,7 +121,7 @@
   @media(prefers-reduced-motion:reduce){.eq i{animation:none}}
   .progress .status{font-weight:700;margin:0}
   .progress .timer{color:var(--muted);font-variant-numeric:tabular-nums;margin:2px 0 0}
-  .progress .warn{color:var(--accent-2);font-size:.9rem;margin:8px 0 12px}
+  .pbar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin:12px 0 4px}.pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent-2));border-radius:99px;transition:width .5s ease}.progress .warn{color:var(--accent-2);font-size:.9rem;margin:8px 0 12px}
   .cancel{min-height:44px;padding:10px 20px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--muted);font-weight:650}
 
   .error{display:none;margin-top:16px;background:var(--err-bg);border:1px solid var(--err-line);border-radius:14px;padding:14px 16px;color:var(--err-text)}
@@ -283,7 +283,7 @@
         <div class="progress" id="progress" aria-live="polite">
           <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           <p class="status" id="progress-status">Composing your song…</p>
-          <p class="timer"><span id="elapsed">0:00</span> elapsed · usually 15 seconds to 2 minutes</p>
+          <div class="pbar"><i id="pbar-fill"></i></div><p class="timer"><span id="pbar-pct">0%</span> · <span id="elapsed">0:00</span> elapsed</p>
           <p class="warn">Please keep this tab open — the song is delivered straight to your browser and isn’t stored on the server.</p>
           <button type="button" class="cancel" id="cancel-btn">Cancel</button>
         </div>
@@ -489,10 +489,14 @@
     if (on) {
       startedAt = Date.now();
       $("elapsed").textContent = "0:00";
+      var expected = 25 + (Number($("duration").value) || 60) * 0.9;
+      $("pbar-fill").style.width = "2%"; $("pbar-pct").textContent = "2%";
       $("progress-status").textContent = statusSteps[0][1];
       timerId = setInterval(function () {
         var secs = (Date.now() - startedAt) / 1000;
         $("elapsed").textContent = fmtElapsed(Date.now() - startedAt);
+        var pct = Math.min(95, Math.round(2 + 93 * (1 - Math.exp(-secs / expected))));
+        $("pbar-fill").style.width = pct + "%"; $("pbar-pct").textContent = pct + "%";
         for (var i = statusSteps.length - 1; i >= 0; i--) {
           if (secs >= statusSteps[i][0]) { $("progress-status").textContent = statusSteps[i][1]; break; }
         }

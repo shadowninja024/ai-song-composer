@@ -122,13 +122,26 @@ async function callSpace(base, endpoint, data, headers) {
 
 
 async function callColab(url, secret, payload) {
-  const res = await fetch(`${url.replace(/\/$/, '')}/generate`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-colab-secret': secret || '' },
-    body: JSON.stringify(payload)
-  });
-  if (!res.ok) throw new Error(`Colab server error (${res.status}): ${(await res.text()).slice(0, 200)}`);
-  return { buffer: Buffer.from(await res.arrayBuffer()), contentType: 'audio/wav', source: 'colab' };
+  const base = url.replace(/\/$/, '');
+  const headers = { 'Content-Type': 'application/json', 'x-colab-secret': secret || '' };
+  const start = await fetch(`${base}/generate`, { method: 'POST', headers, body: JSON.stringify(payload) });
+  if (!start.ok) throw new Error(`Colab server error (${start.status}): ${(await start.text()).slice(0, 200)}`);
+  const started = await start.json().catch(() => ({}));
+  if (!started.job_id) throw new Error('Colab server is old version — rerun the last notebook cell');
+  const deadline = Date.now() + 270000;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 5000));
+    const st = await fetch(`${base}/job/${started.job_id}`, { headers });
+    if (!st.ok) throw new Error(`Colab job check failed (${st.status})`);
+    const job = await st.json();
+    if (job.status === 'error') throw new Error(`Colab generation error: ${job.error || 'unknown'}`);
+    if (job.status === 'done') {
+      const file = await fetch(`${base}/result/${started.job_id}`, { headers });
+      if (!file.ok) throw new Error(`Colab download failed (${file.status})`);
+      return { buffer: Buffer.from(await file.arrayBuffer()), contentType: 'audio/wav', source: 'colab' };
+    }
+  }
+  throw new Error('Colab generation timed out after 4.5 minutes');
 }
 
 export default async function handler(req, res) {
@@ -235,7 +248,7 @@ export default async function handler(req, res) {
     () => callSpace('https://johnblick187-tk-ace-step.hf.space', 'compose',
       [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, 'xl-turbo', 16, 3, -1, true, 0.7, 1.5, 0.85], headers).then((r) => ({ ...r, source: 'community-1' }))
   );
-  let lastError = null;
+  const errors = [];
   for (const attempt of attempts) {
     try {
       const { buffer, contentType, source } = await attempt();
@@ -248,9 +261,9 @@ export default async function handler(req, res) {
       for (let i = 0; i < buffer.length; i += chunk) res.write(buffer.subarray(i, i + chunk));
       res.end();
       return;
-    } catch (err) { lastError = err; }
+    } catch (err) { errors.push(err.message || String(err)); }
   }
   return json(res, 502, {
-    error: `All free Hugging Face Spaces failed — daily GPU quota may be finished (resets every 24 hours). Last error: ${lastError?.message || 'unknown'}`
+    error: `Generation failed on every backend. ${errors.join(' | ')}`
   });
 }
