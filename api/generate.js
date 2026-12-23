@@ -229,9 +229,11 @@ export default async function handler(req, res) {
   attempts.push(
     () => callSpace(base, 'generation_wrapper', data, headers).then((r) => ({ ...r, source: 'official' })),
     () => callSpace('https://johnblick187-tk-ace-step.hf.space', 'compose',
-      [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, 'xl-turbo', 16, 3, -1, true, 0.7, 1.5, 0.85], headers).then((r) => ({ ...r, source: 'community-1' })),
+      [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, 'xl-turbo', 16, 3, -1, true, 0.7, 1.5, 0.85], {}).then((r) => ({ ...r, source: 'community-1' })),
     () => callSpace('https://dlayy-ace-step-15-demo.hf.space', 'generate',
-      [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, true, 16, -1], headers).then((r) => ({ ...r, source: 'community-2' }))
+      [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, true, 16, -1], {}).then((r) => ({ ...r, source: 'community-2' })),
+    () => callSpace('https://johnblick187-tk-ace-step.hf.space', 'compose',
+      [fbCaption, fbLyrics, instrumental, duration, bpm, '', '4', fbLang, 'xl-turbo', 16, 3, -1, true, 0.7, 1.5, 0.85], headers).then((r) => ({ ...r, source: 'community-1' }))
   );
   let lastError = null;
   for (const attempt of attempts) {
