@@ -200,7 +200,7 @@
             <button type="button" data-example="A sad Hindi romantic song, male voice, soft piano and strings, slow and emotional">Sad Hindi romance</button>
             <button type="button" data-example="Upbeat Punjabi pop party song, energetic female voice, dhol and synth bass">Punjabi party pop</button>
             <button type="button" data-example="Chill lo-fi English song about late-night drives, mellow male voice, jazzy chords">Lo-fi night drive</button>
-            <button type="button" data-example="Epic cinematic trailer music, powerful choir, drums and orchestra building to a climax">Epic cinematic</button>
+            <button type="button" id="preset-epic">⭐ Epic cinematic (best quality)</button>
           </div>
         </div>
 
@@ -752,6 +752,31 @@
       box.appendChild(el);
     });
   }
+
+
+  /* ---------- One-tap quality preset ---------- */
+  document.getElementById("preset-epic").addEventListener("click", function () {
+    setMode("custom");
+    $("title").value = "Rise of the Fallen King";
+    $("style").value = "Cinematic epic orchestral trailer music, heroic and emotional, " +
+      "soaring strings, deep taiko war drums, French horns and brass fanfare, " +
+      "powerful male lead vocal with large choir harmonies, 90 BPM, " +
+      "starts with soft piano and solo vocal, builds to a massive climax, " +
+      "studio-polished production, wide stereo mix";
+    $("lyrics").value = "[Verse - soft, emotional]\n" +
+      "Through the fire, through the rain\n" +
+      "I have carried all this pain\n\n" +
+      "[Chorus - powerful, anthemic]\n" +
+      "WE RISE, WE RISE AGAIN\n" +
+      "Like thunder through the sky\n" +
+      "WE RISE, WE RISE AGAIN\n" +
+      "No fear can make us die";
+    $("language").value = "English";
+    $("duration").value = "60";
+    $("instrumental").checked = false;
+    $("lyrics-count").textContent = $("lyrics").value.length;
+    hideError();
+  });
 
   /* ---------- Generate ---------- */
   $("create-form").addEventListener("submit", function (event) {
