@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>AI Song Composer</title>
+<style>
+  :root{
+    --bg:#0c0d12; --panel:#15171f; --panel-2:#1b1e29; --line:#2a2e3d;
+    --text:#f2f3f7; --muted:#a7abba; --faint:#7c8194;
+    --accent:#ff5c7a; --accent-2:#ffb35c; --accent-ink:#1a0b10;
+    --ok:#4ade80; --err-bg:#2a141c; --err-line:#6e2438; --err-text:#ffb3c1;
+    --radius:18px;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:
+      radial-gradient(900px 480px at 85% -10%, rgba(255,92,122,.16), transparent 60%),
+      radial-gradient(800px 460px at -10% 0%, rgba(255,179,92,.10), transparent 55%),
+      var(--bg);
+    color:var(--text);
+    font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    line-height:1.45;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  button,select,input,textarea{font:inherit;color:inherit}
+  button{cursor:pointer}
+  :focus-visible{outline:2px solid var(--accent-2);outline-offset:2px}
+
+  .wrap{max-width:1120px;margin:0 auto;padding:20px 16px 48px}
+  .intro{margin:6px 2px 18px}
+  .intro h1{font-size:clamp(1.65rem,5vw,2.4rem);line-height:1.12;margin:0 0 8px;letter-spacing:-.02em}
+  .intro h1 .grad{background:linear-gradient(92deg,var(--accent),var(--accent-2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .intro p{margin:0;color:var(--muted);max-width:56ch}
+  .storage-note{
+    display:inline-flex;align-items:center;gap:8px;margin-top:12px;
+    padding:8px 12px;border:1px solid var(--line);border-radius:999px;
+    background:rgba(255,255,255,.03);color:var(--muted);font-size:.86rem;
+  }
+  .storage-note svg{flex:none;color:var(--ok)}
+
+  .layout{display:grid;gap:18px;align-items:start}
+  @media(min-width:920px){
+    .layout{grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr)}
+    .side{position:sticky;top:18px}
+  }
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+  .card h2{font-size:1.05rem;margin:0 0 4px}
+  .card .sub{color:var(--muted);font-size:.9rem;margin:0 0 14px}
+
+  /* Mode toggle */
+  .modes{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--panel-2);border:1px solid var(--line);border-radius:14px;padding:4px;margin-bottom:18px}
+  .modes button{
+    min-height:48px;border:0;border-radius:10px;background:transparent;color:var(--muted);
+    font-weight:650;font-size:1rem;transition:background .15s,color .15s;
+  }
+  .modes button[aria-selected="true"]{background:linear-gradient(92deg,var(--accent),var(--accent-2));color:var(--accent-ink)}
+  .modes button small{display:block;font-weight:500;font-size:.74rem;opacity:.85}
+
+  label.field{display:block;margin-bottom:14px}
+  label.field>span{display:block;font-weight:650;margin-bottom:6px}
+  label.field>span .hint{font-weight:450;color:var(--faint);font-size:.85rem}
+  textarea,input[type="text"],select{
+    width:100%;background:var(--panel-2);border:1px solid var(--line);border-radius:12px;
+    padding:13px 14px;min-height:48px;
+  }
+  textarea{resize:vertical;line-height:1.5}
+  textarea::placeholder,input::placeholder{color:var(--faint)}
+  textarea:focus,input:focus,select:focus{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px rgba(255,92,122,.22)}
+  .lyrics{min-height:190px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.94rem}
+  .char-count{text-align:right;color:var(--faint);font-size:.78rem;margin-top:4px}
+
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 16px}
+  .chips button{
+    min-height:40px;padding:8px 13px;border-radius:999px;border:1px solid var(--line);
+    background:rgba(255,255,255,.03);color:var(--muted);font-size:.88rem;text-align:left;
+  }
+  .chips button:active{border-color:var(--accent);color:var(--text)}
+
+  .settings{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+  @media(max-width:420px){.settings{grid-template-columns:1fr}}
+  .settings label>span{display:block;font-weight:650;margin-bottom:6px}
+  select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9'%3E%3Cpath d='M1 1l6 6 6-6' fill='none' stroke='%23a7abba' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 14px center;padding-right:38px}
+
+  .switch-row{
+    display:flex;align-items:center;justify-content:space-between;gap:14px;
+    background:var(--panel-2);border:1px solid var(--line);border-radius:12px;
+    padding:12px 14px;margin-bottom:18px;min-height:56px;cursor:pointer;
+  }
+  .switch-row .t{font-weight:650}
+  .switch-row .d{color:var(--muted);font-size:.86rem}
+  .switch{position:relative;flex:none;width:54px;height:32px}
+  .switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+  .switch .track{position:absolute;inset:0;border-radius:999px;background:#333849;transition:background .15s;pointer-events:none}
+  .switch .track::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .15s}
+  .switch input:checked + .track{background:var(--accent)}
+  .switch input:checked + .track::after{transform:translateX(22px)}
+  .switch input:focus-visible + .track{outline:2px solid var(--accent-2);outline-offset:2px}
+
+  .create{
+    width:100%;min-height:58px;border:0;border-radius:14px;
+    background:linear-gradient(92deg,var(--accent),var(--accent-2));color:var(--accent-ink);
+    font-size:1.08rem;font-weight:800;letter-spacing:.01em;
+    display:flex;align-items:center;justify-content:center;gap:10px;
+  }
+  .create:disabled{opacity:.55;cursor:not-allowed}
+  .create:not(:disabled):active{transform:translateY(1px)}
+
+  .progress{display:none;margin-top:16px;background:var(--panel-2);border:1px solid var(--line);border-radius:14px;padding:16px;text-align:center}
+  .progress.on{display:block}
+  .eq{display:flex;align-items:flex-end;justify-content:center;gap:5px;height:38px;margin-bottom:10px}
+  .eq i{width:7px;border-radius:4px;background:linear-gradient(180deg,var(--accent-2),var(--accent));animation:eq 1s ease-in-out infinite}
+  .eq i:nth-child(1){height:40%;animation-delay:0s}.eq i:nth-child(2){height:75%;animation-delay:.15s}
+  .eq i:nth-child(3){height:100%;animation-delay:.3s}.eq i:nth-child(4){height:60%;animation-delay:.45s}
+  .eq i:nth-child(5){height:85%;animation-delay:.6s}.eq i:nth-child(6){height:45%;animation-delay:.75s}
+  .eq i:nth-child(7){height:70%;animation-delay:.9s}
+  @keyframes eq{0%,100%{transform:scaleY(.45)}50%{transform:scaleY(1)}}
+  @media(prefers-reduced-motion:reduce){.eq i{animation:none}}
+  .progress .status{font-weight:700;margin:0}
+  .progress .timer{color:var(--muted);font-variant-numeric:tabular-nums;margin:2px 0 0}
+  .progress .warn{color:var(--accent-2);font-size:.9rem;margin:8px 0 12px}
+  .cancel{min-height:44px;padding:10px 20px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--muted);font-weight:650}
+
+  .error{display:none;margin-top:16px;background:var(--err-bg);border:1px solid var(--err-line);border-radius:14px;padding:14px 16px;color:var(--err-text)}
+  .error.on{display:block}
+  .error strong{display:block;margin-bottom:2px;color:#ffd7de}
+  .error p{margin:0;overflow-wrap:anywhere}
+  .error .tip{margin-top:8px;color:var(--muted);font-size:.9rem}
+
+  /* Player + library */
+  .side{display:grid;gap:18px}
+  .player{display:none}
+  .player.on{display:block}
+  .player .now{color:var(--accent-2);font-size:.8rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;margin:0 0 4px}
+  .player h2{font-size:1.25rem;margin:0 0 2px;overflow-wrap:anywhere}
+  .player .meta{color:var(--muted);font-size:.88rem;margin:0 0 14px;overflow-wrap:anywhere}
+  audio{width:100%;height:48px}
+  .btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .btn{
+    min-height:44px;padding:10px 16px;border-radius:11px;border:1px solid var(--line);
+    background:var(--panel-2);color:var(--text);font-weight:650;font-size:.92rem;
+    display:inline-flex;align-items:center;gap:8px;text-decoration:none;
+  }
+  .btn:active{border-color:var(--accent)}
+  .btn.danger{color:#ff9db0}
+  .btn.danger.confirm{background:var(--err-bg);border-color:var(--err-line);color:#ffd7de}
+
+  .lib-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .lib-count{color:var(--faint);font-size:.86rem;white-space:nowrap}
+  .empty{text-align:center;padding:26px 12px;color:var(--muted)}
+  .empty svg{color:var(--faint);margin-bottom:8px}
+  .empty p{margin:0}
+  .empty .big{color:var(--text);font-weight:700;margin-bottom:4px}
+  .song{border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px;background:rgba(255,255,255,.02)}
+  .song.playing{border-color:var(--accent)}
+  .song h3{margin:0 0 2px;font-size:1rem;overflow-wrap:anywhere}
+  .song .meta{color:var(--muted);font-size:.84rem;margin:0;overflow-wrap:anywhere}
+  .song .btn-row{margin-top:10px}
+  .song .btn{min-height:42px;padding:8px 13px;font-size:.88rem}
+  .lib-note{color:var(--faint);font-size:.84rem;margin:14px 0 0}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="intro">
+    <h1>Describe it. <span class="grad">Hear it sung.</span></h1>
+    <p>Write an idea or your own lyrics, pick a style, and generate a full song with vocals — right from your phone.</p>
+    <span class="storage-note">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+      Songs are stored only in this browser — nothing is kept on the server.
+    </span>
+  </div>
+
+  <div class="layout">
+    <!-- Create -->
+    <section class="card" aria-label="Create a song">
+      <div class="modes" role="tablist" aria-label="Creation mode">
+        <button type="button" id="tab-simple" role="tab" aria-selected="true" aria-controls="panel-simple">Simple<small>Describe your song</small></button>
+        <button type="button" id="tab-custom" role="tab" aria-selected="false" aria-controls="panel-custom">Custom<small>Your lyrics &amp; style</small></button>
+      </div>
+
+      <form id="create-form" novalidate>
+        <div id="panel-simple" role="tabpanel" aria-labelledby="tab-simple">
+          <label class="field">
+            <span>Song description</span>
+            <textarea id="prompt" rows="4" maxlength="1000" placeholder="e.g. A sad Hindi romantic song, male voice, soft piano and strings, slow tempo…"></textarea>
+          </label>
+          <div class="chips" aria-label="Example ideas">
+            <button type="button" data-example="A sad Hindi romantic song, male voice, soft piano and strings, slow and emotional">Sad Hindi romance</button>
+            <button type="button" data-example="Upbeat Punjabi pop party song, energetic female voice, dhol and synth bass">Punjabi party pop</button>
+            <button type="button" data-example="Chill lo-fi English song about late-night drives, mellow male voice, jazzy chords">Lo-fi night drive</button>
+            <button type="button" data-example="Epic cinematic trailer music, powerful choir, drums and orchestra building to a climax">Epic cinematic</button>
+          </div>
+        </div>
+
+        <div id="panel-custom" role="tabpanel" aria-labelledby="tab-custom" class="hidden">
+          <label class="field">
+            <span>Title <span class="hint">(optional)</span></span>
+            <input type="text" id="title" maxlength="120" placeholder="My song title" autocomplete="off" />
+          </label>
+          <label class="field">
+            <span>Style</span>
+            <textarea id="style" rows="3" maxlength="500" placeholder="e.g. Bollywood romantic ballad, male vocals, piano, strings, 80 BPM"></textarea>
+          </label>
+          <label class="field">
+            <span>Lyrics</span>
+            <textarea id="lyrics" class="lyrics" maxlength="5000" placeholder="[Verse]&#10;Write your first verse here…&#10;&#10;[Chorus]&#10;And the chorus everyone remembers…&#10;&#10;[Verse]&#10;Second verse…&#10;&#10;[Chorus]&#10;…"></textarea>
+            <div class="char-count"><span id="lyrics-count">0</span> / 5000</div>
+          </label>
+        </div>
+
+        <div class="settings">
+          <label>
+            <span>Language</span>
+            <select id="language">
+              <option selected>English</option>
+              <option>Hindi</option>
+              <option>Hinglish / Urdu</option>
+              <option>Punjabi</option>
+              <option>Bengali</option>
+              <option>Tamil</option>
+              <option>Telugu</option>
+              <option>Spanish</option>
+              <option>Arabic</option>
+              <option>French</option>
+              <option>Portuguese</option>
+              <option>Korean</option>
+              <option>Japanese</option>
+            </select>
+          </label>
+          <label>
+            <span>Duration</span>
+            <select id="duration">
+              <option value="30">30 seconds</option>
+              <option value="60" selected>1 minute</option>
+              <option value="120">2 minutes</option>
+              <option value="180">3 minutes</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="switch-row" for="instrumental">
+          <span>
+            <span class="t">Instrumental only</span><br />
+            <span class="d">No vocals — just the music</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="instrumental" />
+            <span class="track" aria-hidden="true"></span>
+          </span>
+        </label>
+
+        <button type="submit" class="create" id="create-btn">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          Create song
+        </button>
+
+        <div class="progress" id="progress" aria-live="polite">
+          <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <p class="status" id="progress-status">Composing your song…</p>
+          <p class="timer"><span id="elapsed">0:00</span> elapsed · usually 15 seconds to 2 minutes</p>
+          <p class="warn">Please keep this tab open — the song is delivered straight to your browser and isn’t stored on the server.</p>
+          <button type="button" class="cancel" id="cancel-btn">Cancel</button>
+        </div>
+
+        <div class="error" id="error" role="alert">
+          <strong>Couldn’t create that song</strong>
+          <p id="error-text"></p>
+          <p class="tip hidden" id="error-tip"></p>
+        </div>
+      </form>
+    </section>
+
+    <!-- Player + Library -->
+    <div class="side">
+      <section class="card player" id="player-card" aria-label="Now playing">
+        <p class="now">Now playing</p>
+        <h2 id="player-title"></h2>
+        <p class="meta" id="player-meta"></p>
+        <audio id="audio" controls preload="metadata"></audio>
+        <div class="btn-row">
+          <button type="button" class="btn" id="player-download">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+            Download MP3
+          </button>
+          <button type="button" class="btn" id="player-lyrics">Lyrics .txt</button>
+        </div>
+      </section>
+
+      <section class="card" aria-label="Your library">
+        <div class="lib-head">
+          <h2>Your library</h2>
+          <span class="lib-count" id="lib-count"></span>
+        </div>
+        <p class="sub">Saved in this browser on this device. Download the MP3s you want to keep forever.</p>
+        <div id="library"></div>
+        <div class="empty" id="lib-empty">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+          <p class="big">No songs yet</p>
+          <p>Your first creation will appear here.</p>
+        </div>
+        <p class="lib-note" id="lib-note">Clearing this browser’s site data will delete the library — the server keeps no copy.</p>
+      </section>
+    </div>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var $ = function (id) { return document.getElementById(id); };
+  var mode = "simple";
+  var generating = false;
+  var aborter = null;
+  var timerId = null;
+  var startedAt = 0;
+  var songs = [];            // newest first; each: {id,title,prompt,style,lyrics,language,duration,instrumental,createdAt,blob}
+  var currentId = null;
+  var currentUrl = null;
+  var db = null;
+  var dbAvailable = false;
+
+  /* ---------- IndexedDB (browser-only library) ---------- */
+  function openDb() {
+    return new Promise(function (resolve) {
+      if (!window.indexedDB) { resolve(false); return; }
+      var req;
+      try { req = indexedDB.open("ai-song-composer", 1); }
+      catch (e) { resolve(false); return; }
+      req.onupgradeneeded = function () {
+        var d = req.result;
+        if (!d.objectStoreNames.contains("songs")) d.createObjectStore("songs", { keyPath: "id" });
+      };
+      req.onsuccess = function () { db = req.result; dbAvailable = true; resolve(true); };
+      req.onerror = function () { resolve(false); };
+      req.onblocked = function () { resolve(false); };
+    });
+  }
+  function idb(modeName, run) {
+    return new Promise(function (resolve, reject) {
+      if (!dbAvailable || !db) { reject(new Error("IndexedDB unavailable")); return; }
+      var tx = db.transaction("songs", modeName);
+      var store = tx.objectStore("songs");
+      var req = run(store);
+      tx.oncomplete = function () { resolve(req ? req.result : undefined); };
+      tx.onerror = function () { reject(tx.error || new Error("Storage error")); };
+      tx.onabort = function () { reject(tx.error || new Error("Storage aborted")); };
+    });
+  }
+  function loadLibrary() {
+    return idb("readonly", function (s) { return s.getAll(); }).then(function (all) {
+      songs = (all || []).sort(function (a, b) { return b.createdAt - a.createdAt; });
+    }).catch(function () { songs = []; });
+  }
+  function saveSong(song) {
+    return idb("readwrite", function (s) { return s.put(song); });
+  }
+  function deleteSong(id) {
+    return idb("readwrite", function (s) { return s.delete(id); });
+  }
+
+  /* ---------- Helpers ---------- */
+  function fmtDate(ts) {
+    try {
+      return new Date(ts).toLocaleString(undefined, {
+        day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit"
+      });
+    } catch (e) { return ""; }
+  }
+  function fmtElapsed(ms) {
+    var s = Math.floor(ms / 1000);
+    return Math.floor(s / 60) + ":" + ("0" + (s % 60)).slice(-2);
+  }
+  function fileName(title, ext) {
+    var base = (title || "song").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "song";
+    return base + "." + ext;
+  }
+  function downloadBlob(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+  function lyricsText(song) {
+    var lines = [song.title, ""];
+    if (song.lyrics) lines.push(song.lyrics, "");
+    if (song.style) lines.push("Style: " + song.style);
+    if (song.prompt) lines.push("Prompt: " + song.prompt);
+    if (!song.lyrics && song.prompt) lines.push("", "(Lyrics were written by the AI from the prompt above.)");
+    lines.push("Language: " + song.language + (song.instrumental ? " · Instrumental" : ""));
+    lines.push("Created: " + fmtDate(song.createdAt));
+    return lines.join("\n");
+  }
+  function deriveTitle(text) {
+    var t = (text || "").replace(/\s+/g, " ").trim();
+    if (!t) return "Untitled song";
+    if (t.length > 48) t = t.slice(0, 48).replace(/\s+\S*$/, "") + "…";
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+  function metaLine(song) {
+    var bits = [song.language, song.duration + "s"];
+    if (song.instrumental) bits.push("Instrumental");
+    bits.push(fmtDate(song.createdAt));
+    return bits.join(" · ");
+  }
+
+  /* ---------- Mode toggle ---------- */
+  function setMode(next) {
+    mode = next;
+    $("tab-simple").setAttribute("aria-selected", next === "simple" ? "true" : "false");
+    $("tab-custom").setAttribute("aria-selected", next === "custom" ? "true" : "false");
+    $("panel-simple").classList.toggle("hidden", next !== "simple");
+    $("panel-custom").classList.toggle("hidden", next !== "custom");
+    hideError();
+  }
+  $("tab-simple").addEventListener("click", function () { setMode("simple"); });
+  $("tab-custom").addEventListener("click", function () { setMode("custom"); });
+
+  document.querySelectorAll("[data-example]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      $("prompt").value = btn.getAttribute("data-example");
+      $("prompt").focus();
+    });
+  });
+  $("lyrics").addEventListener("input", function () {
+    $("lyrics-count").textContent = String($("lyrics").value.length);
+  });
+
+  /* ---------- Error / progress UI ---------- */
+  function showError(message) {
+    $("error-text").textContent = message;
+    var tip = $("error-tip");
+    var lower = message.toLowerCase();
+    if (lower.indexOf("api key") !== -1 || lower.indexOf("not configured") !== -1 || lower.indexOf("api_key") !== -1) {
+      tip.textContent = "The song service isn’t switched on yet — the API key still needs to be added in the Vercel project settings. Once it’s set, Create will work here.";
+      tip.classList.remove("hidden");
+    } else if (lower.indexOf("failed to fetch") !== -1 || lower.indexOf("network") !== -1 || lower.indexOf("404") !== -1) {
+      tip.textContent = "The generation service couldn’t be reached. If you’re viewing a preview without the backend, this is expected — on the deployed Vercel site it will connect.";
+      tip.classList.remove("hidden");
+    } else {
+      tip.classList.add("hidden");
+    }
+    $("error").classList.add("on");
+    $("error").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+  function hideError() { $("error").classList.remove("on"); }
+
+  var statusSteps = [
+    [0, "Composing your song…"],
+    [12, "Writing the melody and arrangement…"],
+    [30, "Recording the vocals…"],
+    [55, "Mixing and mastering…"],
+    [90, "Still working — longer songs take a little more time…"]
+  ];
+  function setGenerating(on) {
+    generating = on;
+    $("create-btn").disabled = on;
+    $("create-btn").lastChild.textContent = on ? " Creating…" : " Create song";
+    $("progress").classList.toggle("on", on);
+    if (on) {
+      startedAt = Date.now();
+      $("elapsed").textContent = "0:00";
+      $("progress-status").textContent = statusSteps[0][1];
+      timerId = setInterval(function () {
+        var secs = (Date.now() - startedAt) / 1000;
+        $("elapsed").textContent = fmtElapsed(Date.now() - startedAt);
+        for (var i = statusSteps.length - 1; i >= 0; i--) {
+          if (secs >= statusSteps[i][0]) { $("progress-status").textContent = statusSteps[i][1]; break; }
+        }
+      }, 500);
+    } else if (timerId) {
+      clearInterval(timerId); timerId = null;
+    }
+  }
+  $("cancel-btn").addEventListener("click", function () {
+    if (aborter) aborter.abort();
+  });
+
+  /* ---------- Player ---------- */
+  function playSong(song, autoplay) {
+    currentId = song.id;
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+    currentUrl = URL.createObjectURL(song.blob);
+    var audio = $("audio");
+    audio.src = currentUrl;
+    $("player-title").textContent = song.title;
+    $("player-meta").textContent = metaLine(song) +
+      (song.style ? " — " + song.style : song.prompt ? " — " + song.prompt : "");
+    $("player-card").classList.add("on");
+    renderLibrary();
+    if (autoplay) {
+      var p = audio.play();
+      if (p && p.catch) p.catch(function () { /* user can press play */ });
+    }
+  }
+  function currentSong() {
+    for (var i = 0; i < songs.length; i++) if (songs[i].id === currentId) return songs[i];
+    return null;
+  }
+  $("player-download").addEventListener("click", function () {
+    var s = currentSong(); if (s) downloadBlob(s.blob, fileName(s.title, "mp3"));
+  });
+  $("player-lyrics").addEventListener("click", function () {
+    var s = currentSong();
+    if (s) downloadBlob(new Blob([lyricsText(s)], { type: "text/plain" }), fileName(s.title, "txt"));
+  });
+
+  /* ---------- Library rendering ---------- */
+  function renderLibrary() {
+    var box = $("library");
+    box.innerHTML = "";
+    $("lib-empty").classList.toggle("hidden", songs.length > 0);
+    $("lib-count").textContent = songs.length
+      ? songs.length + (songs.length === 1 ? " song" : " songs") : "";
+
+    songs.forEach(function (song) {
+      var el = document.createElement("article");
+      el.className = "song" + (song.id === currentId ? " playing" : "");
+
+      var h = document.createElement("h3");
+      h.textContent = song.title;
+      var meta = document.createElement("p");
+      meta.className = "meta";
+      meta.textContent = metaLine(song) +
+        (song.style ? " — " + song.style : song.prompt ? " — " + song.prompt : "");
+      el.appendChild(h); el.appendChild(meta);
+
+      var row = document.createElement("div");
+      row.className = "btn-row";
+
+      var play = document.createElement("button");
+      play.type = "button"; play.className = "btn";
+      play.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg> Play';
+      play.addEventListener("click", function () {
+        playSong(song, true);
+        $("player-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      });
+
+      var dl = document.createElement("button");
+      dl.type = "button"; dl.className = "btn"; dl.textContent = "MP3";
+      dl.setAttribute("aria-label", "Download MP3 of " + song.title);
+      dl.addEventListener("click", function () { downloadBlob(song.blob, fileName(song.title, "mp3")); });
+
+      var lyr = document.createElement("button");
+      lyr.type = "button"; lyr.className = "btn"; lyr.textContent = "Lyrics .txt";
+      lyr.addEventListener("click", function () {
+        downloadBlob(new Blob([lyricsText(song)], { type: "text/plain" }), fileName(song.title, "txt"));
+      });
+
+      var del = document.createElement("button");
+      del.type = "button"; del.className = "btn danger"; del.textContent = "Delete";
+      var armed = false, armTimer = null;
+      del.addEventListener("click", function () {
+        if (!armed) {
+          armed = true;
+          del.textContent = "Tap again to delete";
+          del.classList.add("confirm");
+          armTimer = setTimeout(function () {
+            armed = false; del.textContent = "Delete"; del.classList.remove("confirm");
+          }, 3000);
+          return;
+        }
+        clearTimeout(armTimer);
+        songs = songs.filter(function (s) { return s.id !== song.id; });
+        if (currentId === song.id) {
+          currentId = null;
+          $("audio").pause(); $("audio").removeAttribute("src"); $("audio").load();
+          $("player-card").classList.remove("on");
+          if (currentUrl) { URL.revokeObjectURL(currentUrl); currentUrl = null; }
+        }
+        renderLibrary();
+        deleteSong(song.id).catch(function () { /* already gone from UI */ });
+      });
+
+      row.appendChild(play); row.appendChild(dl); row.appendChild(lyr); row.appendChild(del);
+      el.appendChild(row);
+      box.appendChild(el);
+    });
+  }
+
+  /* ---------- Generate ---------- */
+  $("create-form").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (generating) return;
+    hideError();
+
+    var language = $("language").value;
+    var duration = parseInt($("duration").value, 10);
+    var instrumental = $("instrumental").checked;
+    var payload, draft;
+
+    if (mode === "simple") {
+      var prompt = $("prompt").value.trim();
+      if (!prompt) {
+        showError("Describe your song first — a sentence is enough.");
+        $("prompt").focus();
+        return;
+      }
+      payload = { prompt: prompt, sampleMode: true, language: language, duration: duration, instrumental: instrumental };
+      draft = { title: "", prompt: prompt, style: "", lyrics: "" };
+    } else {
+      var style = $("style").value.trim();
+      var lyrics = $("lyrics").value.trim();
+      if (!style && !lyrics) {
+        showError("Add a style, your lyrics, or both — then tap Create.");
+        $("style").focus();
+        return;
+      }
+      if (!instrumental && !lyrics) {
+        showError("Add lyrics for the vocals, or switch on “Instrumental only”.");
+        $("lyrics").focus();
+        return;
+      }
+      payload = { style: style, lyrics: lyrics, language: language, duration: duration, instrumental: instrumental };
+      draft = { title: $("title").value.trim(), prompt: "", style: style, lyrics: lyrics };
+    }
+
+    setGenerating(true);
+    aborter = window.AbortController ? new AbortController() : null;
+
+    fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: aborter ? aborter.signal : undefined
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (text) {
+          var msg = "";
+          try { msg = (JSON.parse(text) || {}).error || ""; } catch (e) { /* plain text */ }
+          if (!msg) msg = text.trim().slice(0, 300);
+          throw new Error(msg || ("The song service returned an error (" + res.status + "). Please try again."));
+        });
+      }
+      var type = (res.headers.get("content-type") || "").toLowerCase();
+      if (type.indexOf("application/json") !== -1) {
+        return res.json().then(function (data) {
+          throw new Error((data && data.error) || "The song service returned an unexpected response. Please try again.");
+        });
+      }
+      var headerTitle = res.headers.get("x-song-title") || "";
+      return res.blob().then(function (blob) {
+        if (!blob || blob.size === 0) throw new Error("The song came back empty. Please try again.");
+        return { blob: blob, headerTitle: headerTitle };
+      });
+    }).then(function (result) {
+      var song = {
+        id: (window.crypto && crypto.randomUUID) ? crypto.randomUUID()
+          : "song-" + Date.now() + "-" + Math.random().toString(36).slice(2, 9),
+        title: draft.title || result.headerTitle || deriveTitle(draft.prompt || draft.style || "Untitled song"),
+        prompt: draft.prompt, style: draft.style, lyrics: draft.lyrics,
+        language: language, duration: duration, instrumental: instrumental,
+        createdAt: Date.now(),
+        blob: result.blob.type ? result.blob : new Blob([result.blob], { type: "audio/mpeg" })
+      };
+      songs.unshift(song);
+      playSong(song, true);
+      $("player-card").scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return saveSong(song).catch(function () {
+        $("lib-note").textContent =
+          "This browser couldn’t save songs to its library, so this one will disappear on reload — download the MP3 now to keep it.";
+      });
+    }).catch(function (err) {
+      if (err && err.name === "AbortError") {
+        showError("Cancelled. No song was created — tap Create whenever you’re ready.");
+      } else {
+        showError((err && err.message) ? err.message : "Something went wrong while creating your song. Please try again.");
+      }
+    }).then(function () {
+      setGenerating(false);
+      aborter = null;
+    });
+  });
+
+  /* ---------- Init ---------- */
+  openDb().then(function (ok) {
+    if (!ok) {
+      $("lib-note").textContent =
+        "This browser doesn’t allow saving songs here, so your library won’t survive a reload — download each MP3 to keep it.";
+      renderLibrary();
+      return;
+    }
+    return loadLibrary().then(renderLibrary);
+  });
+})();
+</script>
+</body>
+</html>

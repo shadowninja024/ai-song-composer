@@ -1,0 +1,1 @@
+{"$schema":"https://openapi.vercel.sh/vercel.json","functions":{"api/generate.js":{"maxDuration":300}},"outputDirectory":"public"}
