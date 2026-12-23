@@ -125,19 +125,27 @@ async function callColab(url, secret, payload) {
   const base = url.replace(/\/$/, '');
   const headers = { 'Content-Type': 'application/json', 'x-colab-secret': secret || '' };
   const start = await fetch(`${base}/generate`, { method: 'POST', headers, body: JSON.stringify(payload) });
-  if (!start.ok) throw new Error(`Colab server error (${start.status}): ${(await start.text()).slice(0, 200)}`);
+  if (!start.ok) throw new Error(`Colab start failed (${start.status})`);
   const started = await start.json().catch(() => ({}));
   if (!started.job_id) throw new Error('Colab server is old version — rerun the last notebook cell');
   const deadline = Date.now() + 270000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 5000));
-    const st = await fetch(`${base}/job/${started.job_id}`, { headers });
+    let st;
+    try { st = await fetch(`${base}/job/${started.job_id}`, { headers }); }
+    catch { continue; }
+    if (st.status === 524 || st.status === 502 || st.status === 503) continue;
     if (!st.ok) throw new Error(`Colab job check failed (${st.status})`);
     const job = await st.json();
     if (job.status === 'error') throw new Error(`Colab generation error: ${job.error || 'unknown'}`);
     if (job.status === 'done') {
-      const file = await fetch(`${base}/result/${started.job_id}`, { headers });
-      if (!file.ok) throw new Error(`Colab download failed (${file.status})`);
+      let file = null;
+      for (let i = 0; i < 6; i++) {
+        try { file = await fetch(`${base}/result/${started.job_id}`, { headers }); } catch { file = null; }
+        if (file && file.ok) break;
+        await new Promise((r) => setTimeout(r, 5000));
+      }
+      if (!file || !file.ok) throw new Error(`Colab download failed (${file ? file.status : 'network'})`);
       return { buffer: Buffer.from(await file.arrayBuffer()), contentType: 'audio/wav', source: 'colab' };
     }
   }
