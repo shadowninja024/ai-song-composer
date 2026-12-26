@@ -180,7 +180,7 @@
 <body>
 <main class="wrap">
   <div class="intro">
-    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v2.2</b></div></div></div>
+    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v2.3</b></div></div></div>
     <h1>Describe it. <span class="grad">Hear it sung.</span></h1>
     <p>Write an idea or your own lyrics, pick a style, and generate a full song with vocals — right from your phone.</p>
     <span class="storage-note">
@@ -329,6 +329,7 @@
           <option value="dnb">🥁 Drum &amp; Bass</option><option value="lofi">🌙 Lo-fi Chill</option>
           <option value="jersey">💃 Jersey Club</option><option value="amapiano">🎹 Amapiano</option>
         </select></label>
+        <label><span>Output length</span><select id="remix-length"><option value="60">1 minute</option><option value="120" selected>2 minutes</option><option value="180">3 minutes</option><option value="0">Full song</option></select></label>
         <label><span>Phonk loop mode (loop best part, chop it)</span><input type="checkbox" id="remix-loop" checked /></label>
         <label><span>Remix intensity <b id="remix-intensity-val">75%</b></span><input type="range" id="remix-intensity" min="20" max="100" value="75" /></label>
       </div>
@@ -371,9 +372,9 @@
     </div>
   </div>
   <details class="card" style="margin-top:18px">
-    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v2.2</summary>
+    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v2.3</summary>
     <ul style="color:var(--muted);margin:12px 0 0;padding-left:20px;line-height:1.7">
-      <li><b>v2.2 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
+      <li><b>v2.3 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
       <li><b>v2.0 — 26 Dec 2026:</b> first Phonk Remix Studio (browser-only) + dark phonk AI preset.</li>
       <li><b>v1.x — 23 Dec 2026:</b> Colab GPU backend (async jobs, progress bar, Drive backup), Hugging Face fallback, quota bar, Telegram save, epic cinematic preset, browser mastering.</li>
       <li><b>v1.0 — 23 Dec 2026:</b> launch on Vercel, no server song storage, browser library.</li>
@@ -946,7 +947,7 @@
       }
       return finish();
       function finish(){
-      var dur=loopMode?Math.min(128,audio.duration/rate*8):Math.min(audio.duration/rate,240),sr=44100;
+      var wantLen=Number($("remix-length").value);var dur=loopMode?(wantLen||120):(wantLen?Math.min(wantLen,audio.duration/rate):Math.min(audio.duration/rate,240)),sr=44100;
       var ctx=new OfflineAudioContext(2,Math.ceil(dur*sr),sr);
       var master=ctx.createDynamicsCompressor();master.threshold.value=-14;master.ratio.value=8;master.attack.value=.003;master.release.value=.18;
       var ceil=ctx.createGain();ceil.gain.value=.82;master.connect(ceil);ceil.connect(ctx.destination);
@@ -971,7 +972,7 @@
       function snare(t,v){var len=sr*.14,b=ctx.createBuffer(1,len,sr),d=b.getChannelData(0);for(var k=0;k<len;k++)d[k]=(Math.random()*2-1)*Math.pow(1-k/len,1.6);var n=ctx.createBufferSource();n.buffer=b;var bp=ctx.createBiquadFilter();bp.type="bandpass";bp.frequency.value=1900;var g=ctx.createGain();g.gain.value=.42*v*intensity;n.connect(bp);bp.connect(g);g.connect(master);n.start(t);}
       function hat(t,v,open){var len=sr*(open?.15:.04),b=ctx.createBuffer(1,len,sr),d=b.getChannelData(0);for(var k=0;k<len;k++)d[k]=(Math.random()*2-1)*(1-k/len);var n=ctx.createBufferSource();n.buffer=b;var hp2=ctx.createBiquadFilter();hp2.type="highpass";hp2.frequency.value=8200;var g=ctx.createGain();g.gain.value=.11*v*intensity;n.connect(hp2);hp2.connect(g);g.connect(master);n.start(t);}
       function bell(t,f,v){[f,f*1.48].forEach(function(fr){var o=ctx.createOscillator(),g=ctx.createGain(),bp=ctx.createBiquadFilter();o.type="square";o.frequency.value=fr;bp.type="bandpass";bp.frequency.value=fr;bp.Q.value=9;g.gain.setValueAtTime(.13*v*intensity,t);g.gain.exponentialRampToValueAtTime(.001,t+.28);o.connect(bp);bp.connect(g);g.connect(master);o.start(t);o.stop(t+.3);});}
-      function bass(t,f,len,v){var o=ctx.createOscillator(),g=ctx.createGain(),fl=ctx.createBiquadFilter();o.type="sine";o.frequency.setValueAtTime(f*1.5,t);o.frequency.exponentialRampToValueAtTime(f,t+.04);fl.type="lowpass";fl.frequency.value=320;g.gain.setValueAtTime(.5*v*intensity,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(fl);fl.connect(g);g.connect(master);o.start(t);o.stop(t+len+.02);}
+      function bass(t,f,len,v){var o=ctx.createOscillator(),g=ctx.createGain(),fl=ctx.createBiquadFilter();o.type="sine";o.frequency.setValueAtTime(f*1.5,t);o.frequency.exponentialRampToValueAtTime(f,t+.04);o.frequency.setValueAtTime(f,t+len*.55);o.frequency.exponentialRampToValueAtTime(f*1.189,t+len*.9);fl.type="lowpass";fl.frequency.value=320;g.gain.setValueAtTime(.5*v*intensity,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(fl);fl.connect(g);g.connect(master);o.start(t);o.stop(t+len+.02);}
       var bellNotes=[1,1,1.189,1,1.498,1.189,1,.891],prog=[1,1,.891,1.189];
       for(var bar=0;bar<bars;bar++){
         var sec=section(bar),bt=bar*beat*4,root=G.root*prog[bar%4];
