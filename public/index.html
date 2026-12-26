@@ -180,7 +180,7 @@
 <body>
 <main class="wrap">
   <div class="intro">
-    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v2.5</b></div></div></div>
+    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v2.6</b></div></div></div>
     <h1>Describe it. <span class="grad">Hear it sung.</span></h1>
     <p>Write an idea or your own lyrics, pick a style, and generate a full song with vocals — right from your phone.</p>
     <span class="storage-note">
@@ -372,9 +372,9 @@
     </div>
   </div>
   <details class="card" style="margin-top:18px">
-    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v2.5</summary>
+    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v2.6</summary>
     <ul style="color:var(--muted);margin:12px 0 0;padding-left:20px;line-height:1.7">
-      <li><b>v2.5 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
+      <li><b>v2.6 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
       <li><b>v2.0 — 26 Dec 2026:</b> first Phonk Remix Studio (browser-only) + dark phonk AI preset.</li>
       <li><b>v1.x — 23 Dec 2026:</b> Colab GPU backend (async jobs, progress bar, Drive backup), Hugging Face fallback, quota bar, Telegram save, epic cinematic preset, browser mastering.</li>
       <li><b>v1.0 — 23 Dec 2026:</b> launch on Vercel, no server song storage, browser library.</li>
@@ -924,6 +924,27 @@
     for(var bpm=70;bpm<=180;bpm++){var lag=Math.round(fps*60/bpm),score=0;for(var k=lag;k<frames;k++)score+=env[k]*env[k-lag];score/=frames;if(score>best){best=score;bestLag=lag;}}
     return bestLag?Math.round(fps*60/bestLag):0;
   }
+
+  function analyseAudio(audio){
+    var d=audio.getChannelData(0),sr=audio.sampleRate,rms=0,n=0;
+    for(var i=0;i<d.length;i+=32){rms+=d[i]*d[i];n++;}
+    rms=Math.sqrt(rms/n);
+    // pitch-class histogram via autocorrelation on short frames
+    var hist=new Array(12).fill(0),frame=2048;
+    for(var start=sr;start<Math.min(d.length-frame,sr*40);start+=sr/2){
+      var bestLag=0,bestCorr=0;
+      for(var lag=Math.floor(sr/400);lag<sr/70;lag++){
+        var corr=0;for(var j=0;j<frame;j+=4)corr+=d[start+j]*d[start+j+lag];
+        if(corr>bestCorr){bestCorr=corr;bestLag=lag;}
+      }
+      if(bestLag&&bestCorr>0.02){var f=sr/bestLag,midi=Math.round(69+12*Math.log2(f/440));hist[((midi%12)+12)%12]++;}
+    }
+    var pc=0;for(var k=1;k<12;k++)if(hist[k]>hist[pc])pc=k;
+    var names=["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+    var root=55*Math.pow(2,(pc-9)/12); // A1=55 reference
+    while(root<41)root*=2;while(root>82)root/=2;
+    return {rms:rms,key:names[pc]+" minor (est.)",root:root};
+  }
   function remixRender(file,genreKey){
     var G=GENRES[genreKey],intensity=Number($("remix-intensity").value)/100;
     remixProgress(5,"Reading audio");
@@ -932,7 +953,7 @@
       return tmp.decodeAudioData(buf).then(function(a){tmp.close();return a;});
     }).then(function(audio){
       remixProgress(15,"Analysing tempo and energy");
-      var detected=analyseTempo(audio),rate=G.rate;
+      var detected=analyseTempo(audio),rate=G.rate,analysis=analyseAudio(audio);G=Object.assign({},G,{root:analysis.root});
       // align genre BPM to detected tempo by nearest musical ratio
       var bpm=G.bpm;
       if(detected){var target=detected*rate,ratios=[.5,.75,1,1.5,2],br=1,bd=1e9;ratios.forEach(function(r){var dd=Math.abs(target*r-G.bpm);if(dd<bd){bd=dd;br=r;}});bpm=Math.max(70,Math.min(180,Math.round(target*br)));}
@@ -958,7 +979,7 @@
       var lp=ctx.createBiquadFilter();lp.type="lowpass";lp.frequency.value=G.lp;
       var shaper=ctx.createWaveShaper(),curve=new Float32Array(512);
       for(var i=0;i<512;i++){var x=i/256-1;curve[i]=Math.tanh(G.sat*x)/Math.tanh(G.sat);}shaper.curve=curve;
-      var srcLevel=(genreKey==="montagem"||genreKey==="ultraslowed"||genreKey==="phonk"||genreKey==="drift")?.36:.85;var duck=ctx.createGain();duck.gain.value=srcLevel;
+      var baseLevel=(genreKey==="montagem"||genreKey==="ultraslowed"||genreKey==="phonk"||genreKey==="drift")?.36:.85;var srcLevel=Math.max(.12,Math.min(.9,baseLevel*(0.18/Math.max(.05,analysis.rms))));var duck=ctx.createGain();duck.gain.value=srcLevel;
       if(loopMode){src.loop=true;} src.connect(hp);hp.connect(shaper);shaper.connect(lp);lp.connect(duck);duck.connect(master);
       var conv=ctx.createConvolver(),ir=ctx.createBuffer(2,sr*1.6,sr);
       for(var ch=0;ch<2;ch++){var dd=ir.getChannelData(ch);for(var j=0;j<dd.length;j++)dd[j]=(Math.random()*2-1)*Math.pow(1-j/dd.length,3);}
@@ -985,9 +1006,16 @@
         if(sec==="drop"||sec==="drop2"||sec==="build")G.bass.forEach(function(s){bass(bt+s*step,root,step*3.2,vol);});
         if(G.bell.length&&(sec==="drop"||sec==="drop2"))G.bell.forEach(function(s,idx){bell(bt+s*step,587*bellNotes[(bar+idx)%8],vol);});
       }
-      remixProgress(25,"Arranging "+G.label+" at "+bpm+" BPM"+(detected?" (detected "+detected+" BPM)":""));
+      remixProgress(25,"Arranging "+G.label+" at "+bpm+" BPM · key "+analysis.key+(detected?" · detected "+detected+" BPM":""));
       for(var t=2;t<dur;t+=2){(function(tt){ctx.suspend(tt).then(function(){remixProgress(25+Math.round(65*tt/dur),"Rendering remix");ctx.resume();});})(t);}
-      return ctx.startRendering().then(function(r){remixProgress(93,"Mastering and encoding MP3");return {audio:r,bpm:bpm,detected:detected,label:G.label};});
+      return ctx.startRendering().then(function(r){
+        remixProgress(93,"Self-check: loudness, clipping, balance");
+        var peak=0,sum=0,cnt=0;
+        for(var ch2=0;ch2<r.numberOfChannels;ch2++){var dd2=r.getChannelData(ch2);for(var q2=0;q2<dd2.length;q2+=16){var av=Math.abs(dd2[q2]);if(av>peak)peak=av;sum+=dd2[q2]*dd2[q2];cnt++;}}
+        var outRms=Math.sqrt(sum/cnt),scale=peak>0.98?0.98/peak:(outRms<0.08?Math.min(1.8,0.12/Math.max(.01,outRms)):1);
+        if(scale!==1)for(var ch3=0;ch3<r.numberOfChannels;ch3++){var dd3=r.getChannelData(ch3);for(var q3=0;q3<dd3.length;q3++)dd3[q3]*=scale;}
+        return {audio:r,bpm:bpm,detected:detected,label:G.label,key:analysis.key};
+      });
       }
     });
   }
@@ -1001,7 +1029,7 @@
       var song={id:"song-"+Date.now(),title:title,prompt:res.label+" remix of uploaded audio",style:res.label+" remix · "+res.bpm+" BPM",lyrics:"",language:"—",duration:Math.round(res.audio.duration),instrumental:false,source:"phonk",createdAt:Date.now(),blob:blob};
       songs.unshift(song);renderLibrary();playSong(song,true);
       return saveSong(song).catch(function(){});
-    }).then(function(){remixProgress(100,"Done — remix is in your library");})
+    }).then(function(){remixProgress(100,"Done — remix in library");})
     .catch(function(e){$("remix-status").textContent="Could not remix that file: "+(e&&e.message?e.message:e);})
     .finally(function(){btn.disabled=false;});
   });
