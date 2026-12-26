@@ -180,7 +180,7 @@
 <body>
 <main class="wrap">
   <div class="intro">
-    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v2.6</b></div></div></div>
+    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v3.0</b></div></div></div>
     <h1>Describe it. <span class="grad">Hear it sung.</span></h1>
     <p>Write an idea or your own lyrics, pick a style, and generate a full song with vocals — right from your phone.</p>
     <span class="storage-note">
@@ -333,6 +333,11 @@
         <label><span>Phonk loop mode (loop best part, chop it)</span><input type="checkbox" id="remix-loop" checked /></label>
         <label><span>Remix intensity <b id="remix-intensity-val">75%</b></span><input type="range" id="remix-intensity" min="20" max="100" value="75" /></label>
       </div>
+      <details class="colab-box"><summary>🖥️ VPS remix backend (optional — real phonk samples)</summary>
+        <p class="hint">Run remix-backend/install.sh on your VPS, expose it via Cloudflare Tunnel, paste URL + token here. Empty = browser engine.</p>
+        <label class="field"><span>VPS backend URL</span><input type="url" id="remix-vps-url" placeholder="https://remix.yourdomain.com" autocomplete="off" /></label>
+        <label class="field"><span>VPS token</span><input type="text" id="remix-vps-token" placeholder="token from install.sh" autocomplete="off" /></label>
+      </details>
       <button type="button" class="create" id="remix-btn">🎛️ Make remix</button>
       <div class="pbar" id="remix-pbar" style="display:none"><i id="remix-pfill"></i></div>
       <p class="hint" id="remix-status" aria-live="polite"></p>
@@ -372,9 +377,9 @@
     </div>
   </div>
   <details class="card" style="margin-top:18px">
-    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v2.6</summary>
+    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v3.0</summary>
     <ul style="color:var(--muted);margin:12px 0 0;padding-left:20px;line-height:1.7">
-      <li><b>v2.6 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
+      <li><b>v3.0 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
       <li><b>v2.0 — 26 Dec 2026:</b> first Phonk Remix Studio (browser-only) + dark phonk AI preset.</li>
       <li><b>v1.x — 23 Dec 2026:</b> Colab GPU backend (async jobs, progress bar, Drive backup), Hugging Face fallback, quota bar, Telegram save, epic cinematic preset, browser mastering.</li>
       <li><b>v1.0 — 23 Dec 2026:</b> launch on Vercel, no server song storage, browser library.</li>
@@ -1023,7 +1028,31 @@
     var file=$("remix-file").files[0],btn=$("remix-btn"),genre=$("remix-genre").value;
     if(!file){$("remix-status").textContent="Choose an audio file first.";return;}
     btn.disabled=true;
-    remixRender(file,genre).then(function(res){
+    var vpsUrl=$("remix-vps-url").value.trim().replace(/\/$/,""),vpsToken=$("remix-vps-token").value.trim();
+    try{localStorage.setItem("remix-vps-url",vpsUrl);localStorage.setItem("remix-vps-token",vpsToken);}catch(e){}
+    var jobPromise;
+    if(vpsUrl){
+      remixProgress(5,"Uploading to your VPS");
+      jobPromise=file.arrayBuffer().then(function(buf){
+        return fetch(vpsUrl+"/remix",{method:"POST",headers:{"X-Remix-Token":vpsToken,"X-Genre":genre,"X-Seconds":$("remix-length").value||"120"},body:buf});
+      }).then(function(r){return r.json();}).then(function(j){
+        if(!j.job_id)throw new Error(j.error||"VPS refused job");
+        return new Promise(function(resolve,reject){
+          var iv=setInterval(function(){
+            fetch(vpsUrl+"/job/"+j.job_id).then(function(r){return r.json();}).then(function(st){
+              remixProgress(st.progress||0,st.message||"Working");
+              if(st.status==="done"){clearInterval(iv);fetch(vpsUrl+"/result/"+j.job_id).then(function(r){return r.blob();}).then(function(blob){resolve({blob:blob,label:genre});});}
+              else if(st.status==="error"){clearInterval(iv);reject(new Error(st.message));}
+            }).catch(function(e){clearInterval(iv);reject(e);});
+          },2000);
+        });
+      }).then(function(res){
+        var title=file.name.replace(/\.[^.]+$/,"")+" ("+genre+" Remix)";
+        var song={id:"song-"+Date.now(),title:title,prompt:genre+" VPS remix",style:genre+" remix · VPS samples",lyrics:"",language:"—",duration:Number($("remix-length").value)||120,instrumental:false,source:"phonk",createdAt:Date.now(),blob:res.blob};
+        songs.unshift(song);renderLibrary();playSong(song,true);return saveSong(song).catch(function(){});
+      });
+    } else {
+      jobPromise=remixRender(file,genre).then(function(res){
       var blob=encodeMp3(res.audio,192);
       var title=file.name.replace(/\.[^.]+$/,"")+" ("+res.label+" Remix)";
       var song={id:"song-"+Date.now(),title:title,prompt:res.label+" remix of uploaded audio",style:res.label+" remix · "+res.bpm+" BPM",lyrics:"",language:"—",duration:Math.round(res.audio.duration),instrumental:false,source:"phonk",createdAt:Date.now(),blob:blob};
@@ -1032,7 +1061,10 @@
     }).then(function(){remixProgress(100,"Done — remix in library");})
     .catch(function(e){$("remix-status").textContent="Could not remix that file: "+(e&&e.message?e.message:e);})
     .finally(function(){btn.disabled=false;});
+    }
+    if(vpsUrl){jobPromise.then(function(){remixProgress(100,"Done — VPS remix in library");}).catch(function(e){$("remix-status").textContent="VPS remix failed: "+(e&&e.message?e.message:e);}).finally(function(){btn.disabled=false;});}
   });
+  try{$("remix-vps-url").value=localStorage.getItem("remix-vps-url")||"";$("remix-vps-token").value=localStorage.getItem("remix-vps-token")||"";}catch(e){}
   $("remix-intensity").addEventListener("input",function(){$("remix-intensity-val").textContent=$("remix-intensity").value+"%";});
 
   /* ---------- Colab GPU settings (remembered in this browser) ---------- */
