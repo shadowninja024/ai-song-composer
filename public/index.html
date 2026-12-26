@@ -216,6 +216,7 @@
             <button type="button" data-example="Upbeat Punjabi pop party song, energetic female voice, dhol and synth bass">Punjabi party pop</button>
             <button type="button" data-example="Chill lo-fi English song about late-night drives, mellow male voice, jazzy chords">Lo-fi night drive</button>
             <button type="button" id="preset-epic">⭐ Epic cinematic (best quality)</button>
+            <button type="button" id="preset-phonk">💀 Dark phonk</button>
           </div>
         </div>
 
@@ -316,6 +317,20 @@
       </form>
     </section>
 
+    <section class="card" aria-label="Phonk remix studio" style="margin-top:18px">
+      <h2>💀 Phonk Remix Studio</h2>
+      <p class="sub">Upload an audio file you own or have rights to use. It is slowed, pitched down and rebuilt with cowbell, 808 bass, drums, distortion and reverb — entirely in your browser, no GPU needed.</p>
+      <label class="field"><span>Audio file (MP3/WAV/M4A, up to ~4 minutes)</span><input type="file" id="phonk-file" accept="audio/*" /></label>
+      <div class="settings">
+        <label><span>Darkness / slow-down <b id="phonk-rate-val">82%</b></span><input type="range" id="phonk-rate" min="70" max="100" value="82" /></label>
+        <label><span>Beat BPM <b id="phonk-bpm-val">140</b></span><input type="range" id="phonk-bpm" min="115" max="165" value="140" /></label>
+        <label><span>Cowbell + drums <b id="phonk-drums-val">70%</b></span><input type="range" id="phonk-drums" min="0" max="100" value="70" /></label>
+        <label><span>808 bass <b id="phonk-bass-val">70%</b></span><input type="range" id="phonk-bass" min="0" max="100" value="70" /></label>
+      </div>
+      <button type="button" class="create" id="phonk-btn">💀 Make phonk remix</button>
+      <p class="hint" id="phonk-status" aria-live="polite"></p>
+      <p class="hint">YouTube link? Downloading other people’s YouTube audio is not built in. If it is your own video/audio, download the file first and upload it here.</p>
+    </section>
     <!-- Player + Library -->
     <div class="side">
       <section class="card player" id="player-card" aria-label="Now playing">
@@ -448,7 +463,7 @@
   }
   function metaLine(song) {
     var bits = [song.language, song.duration + "s"];
-    if (song.source) bits.push(song.source === "official" ? "official model" : song.source === "colab" ? "Colab GPU" : "community model");
+    if (song.source) bits.push(song.source === "official" ? "official model" : song.source === "colab" ? "Colab GPU" : song.source === "phonk" ? "phonk remix" : "community model");
     if (song.instrumental) bits.push("Instrumental");
     bits.push(fmtDate(song.createdAt));
     return bits.join(" · ");
@@ -861,6 +876,70 @@
     hideError();
   });
 
+
+
+  /* ---------- Phonk Remix Studio (browser-only, no GPU) ---------- */
+  ["rate","bpm","drums","bass"].forEach(function(k){
+    $("phonk-"+k).addEventListener("input",function(){ $("phonk-"+k+"-val").textContent=$("phonk-"+k).value+(k==="bpm"?"":"%"); });
+  });
+  document.getElementById("preset-phonk").addEventListener("click",function(){
+    setMode("custom"); $("title").value="Midnight Phonk";
+    $("style").value="Dark drift phonk, Memphis rap vocal chops, distorted cowbell melody, heavy 808 bass, punchy trap drums, vinyl crackle, lo-fi sampled piano loop, 140 BPM, aggressive night-drive energy, studio-polished wide stereo mix";
+    $("lyrics").value="[Intro - cowbell, engine rev]\n\n[Chorus - chopped, aggressive]\nMIDNIGHT RUNNING, NO SLEEP\nDARK STREETS, BASS TOO DEEP\nMIDNIGHT RUNNING, NO SLEEP\nFEEL THE COWBELL, FEEL THE HEAT\n\n[Outro - slowed, fading]";
+    $("language").value="English"; $("duration").value="60"; $("instrumental").checked=false;
+    $("lyrics-count").textContent=$("lyrics").value.length; hideError();
+  });
+  function phonkRender(file){
+    var rate=Number($("phonk-rate").value)/100, bpm=Number($("phonk-bpm").value);
+    var drumVol=Number($("phonk-drums").value)/100, bassVol=Number($("phonk-bass").value)/100;
+    return file.arrayBuffer().then(function(buf){
+      var AC=window.AudioContext||window.webkitAudioContext;
+      var tmp=new AC();
+      return tmp.decodeAudioData(buf).then(function(audio){ tmp.close(); return audio; });
+    }).then(function(audio){
+      var dur=Math.min(audio.duration/rate,240), sr=44100;
+      var ctx=new OfflineAudioContext(2,Math.ceil(dur*sr),sr);
+      var master=ctx.createDynamicsCompressor(); master.threshold.value=-12; master.ratio.value=6; master.connect(ctx.destination);
+      var src=ctx.createBufferSource(); src.buffer=audio; src.playbackRate.value=rate;
+      var shaper=ctx.createWaveShaper(); var curve=new Float32Array(512);
+      for(var i=0;i<512;i++){var x=i/256-1;curve[i]=Math.tanh(2.2*x);} shaper.curve=curve;
+      var lp=ctx.createBiquadFilter(); lp.type="lowpass"; lp.frequency.value=5200;
+      var srcGain=ctx.createGain(); srcGain.gain.value=0.9;
+      src.connect(shaper); shaper.connect(lp); lp.connect(srcGain); srcGain.connect(master);
+      // reverb send
+      var conv=ctx.createConvolver(), ir=ctx.createBuffer(2,sr*1.8,sr);
+      for(var ch=0;ch<2;ch++){var d=ir.getChannelData(ch);for(var j=0;j<d.length;j++)d[j]=(Math.random()*2-1)*Math.pow(1-j/d.length,2.6);}
+      conv.buffer=ir; var wet=ctx.createGain(); wet.gain.value=0.22;
+      lp.connect(conv); conv.connect(wet); wet.connect(master);
+      src.start(0);
+      var beat=60/bpm, roots=[55,55,65.41,49];
+      function kick(t){var o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(150,t);o.frequency.exponentialRampToValueAtTime(45,t+0.12);g.gain.setValueAtTime(0.9*drumVol,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.24);o.connect(g);g.connect(master);o.start(t);o.stop(t+0.26);}
+      function cowbell(t,f){[f,f*1.48].forEach(function(fr){var o=ctx.createOscillator(),g=ctx.createGain(),bp=ctx.createBiquadFilter();o.type="square";o.frequency.value=fr;bp.type="bandpass";bp.frequency.value=fr;bp.Q.value=7;g.gain.setValueAtTime(0.16*drumVol,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.22);o.connect(bp);bp.connect(g);g.connect(master);o.start(t);o.stop(t+0.24);});}
+      function hat(t,open){var len=sr*(open?0.16:0.045),b=ctx.createBuffer(1,len,sr),dd=b.getChannelData(0);for(var k=0;k<len;k++)dd[k]=(Math.random()*2-1)*(1-k/len);var n=ctx.createBufferSource();n.buffer=b;var hp=ctx.createBiquadFilter();hp.type="highpass";hp.frequency.value=7500;var g=ctx.createGain();g.gain.value=0.13*drumVol;n.connect(hp);hp.connect(g);g.connect(master);n.start(t);}
+      function bass808(t,f,len){var o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.setValueAtTime(f*1.6,t);o.frequency.exponentialRampToValueAtTime(f,t+0.05);g.gain.setValueAtTime(0.55*bassVol,t);g.gain.exponentialRampToValueAtTime(0.001,t+len);o.connect(g);g.connect(master);o.start(t);o.stop(t+len+0.02);}
+      var notes=[587,587,698,587,880,698,587,523];
+      for(var bar=0;bar*beat*4<dur;bar++){
+        var bt=bar*beat*4, root=roots[bar%4];
+        for(var b=0;b<4;b++){kick(bt+b*beat);hat(bt+b*beat+beat/2,b===3);}
+        for(var st=0;st<8;st++){cowbell(bt+st*beat/2,notes[st]);if(st%2===0)bass808(bt+st*beat/2,root,beat*0.95);}
+      }
+      return ctx.startRendering();
+    });
+  }
+  $("phonk-btn").addEventListener("click",function(){
+    var file=$("phonk-file").files[0], btn=$("phonk-btn"), st=$("phonk-status");
+    if(!file){st.textContent="Choose an audio file first.";return;}
+    btn.disabled=true; st.textContent="Building your phonk remix in this browser…";
+    phonkRender(file).then(function(rendered){
+      var blob=encodeMp3(rendered,192);
+      var title=file.name.replace(/\.[^.]+$/,"")+" (Phonk Remix)";
+      var song={id:"song-"+Date.now(),title:title,prompt:"Phonk remix of uploaded audio",style:"Dark phonk remix — cowbell, 808, slowed",lyrics:"",language:"—",duration:Math.round(rendered.duration),instrumental:false,source:"phonk",createdAt:Date.now(),blob:blob};
+      songs.unshift(song); renderLibrary(); playSong(song,true);
+      return saveSong(song).catch(function(){});
+    }).then(function(){st.textContent="Done 💀 Your phonk remix is in the library below — play or download MP3.";})
+    .catch(function(e){st.textContent="Could not remix that file: "+(e&&e.message?e.message:e);})
+    .finally(function(){btn.disabled=false;});
+  });
 
   /* ---------- Colab GPU settings (remembered in this browser) ---------- */
   try {
