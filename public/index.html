@@ -180,7 +180,7 @@
 <body>
 <main class="wrap">
   <div class="intro">
-    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v2.4</b></div></div></div>
+    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v2.5</b></div></div></div>
     <h1>Describe it. <span class="grad">Hear it sung.</span></h1>
     <p>Write an idea or your own lyrics, pick a style, and generate a full song with vocals — right from your phone.</p>
     <span class="storage-note">
@@ -372,9 +372,9 @@
     </div>
   </div>
   <details class="card" style="margin-top:18px">
-    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v2.4</summary>
+    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v2.5</summary>
     <ul style="color:var(--muted);margin:12px 0 0;padding-left:20px;line-height:1.7">
-      <li><b>v2.4 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
+      <li><b>v2.5 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
       <li><b>v2.0 — 26 Dec 2026:</b> first Phonk Remix Studio (browser-only) + dark phonk AI preset.</li>
       <li><b>v1.x — 23 Dec 2026:</b> Colab GPU backend (async jobs, progress bar, Drive backup), Hugging Face fallback, quota bar, Telegram save, epic cinematic preset, browser mastering.</li>
       <li><b>v1.0 — 23 Dec 2026:</b> launch on Vercel, no server song storage, browser library.</li>
@@ -954,27 +954,27 @@
       var master=ctx.createDynamicsCompressor();master.threshold.value=-14;master.ratio.value=8;master.attack.value=.003;master.release.value=.18;
       var ceil=ctx.createGain();ceil.gain.value=.82;master.connect(ceil);ceil.connect(ctx.destination);
       var src=ctx.createBufferSource();src.buffer=audio;src.playbackRate.value=rate;
-      var hp=ctx.createBiquadFilter();hp.type="highpass";hp.frequency.value=genreKey==="lofi"?60:35;
+      var hp=ctx.createBiquadFilter();hp.type="highpass";hp.frequency.value=(genreKey==="montagem"||genreKey==="ultraslowed")?280:genreKey==="lofi"?60:35;
       var lp=ctx.createBiquadFilter();lp.type="lowpass";lp.frequency.value=G.lp;
       var shaper=ctx.createWaveShaper(),curve=new Float32Array(512);
       for(var i=0;i<512;i++){var x=i/256-1;curve[i]=Math.tanh(G.sat*x)/Math.tanh(G.sat);}shaper.curve=curve;
-      var duck=ctx.createGain();duck.gain.value=.92;
+      var srcLevel=(genreKey==="montagem"||genreKey==="ultraslowed"||genreKey==="phonk"||genreKey==="drift")?.36:.85;var duck=ctx.createGain();duck.gain.value=srcLevel;
       if(loopMode){src.loop=true;} src.connect(hp);hp.connect(shaper);shaper.connect(lp);lp.connect(duck);duck.connect(master);
       var conv=ctx.createConvolver(),ir=ctx.createBuffer(2,sr*1.6,sr);
       for(var ch=0;ch<2;ch++){var dd=ir.getChannelData(ch);for(var j=0;j<dd.length;j++)dd[j]=(Math.random()*2-1)*Math.pow(1-j/dd.length,3);}
       conv.buffer=ir;var wet=ctx.createGain();wet.gain.value=G.wet;lp.connect(conv);conv.connect(wet);wet.connect(master);
       // fades
-      duck.gain.setValueAtTime(0,0);duck.gain.linearRampToValueAtTime(.92,1.2);
-      duck.gain.setValueAtTime(.92,Math.max(1.2,dur-2.5));duck.gain.linearRampToValueAtTime(0,dur);
-      src.start(0);
+      duck.gain.setValueAtTime(0,0);duck.gain.linearRampToValueAtTime(srcLevel,1.2);
+      duck.gain.setValueAtTime(srcLevel,Math.max(1.2,dur-2.5));duck.gain.linearRampToValueAtTime(0,dur);
+      var introDur=loopMode?(60/bpm)*16:0;src.start(introDur);
       var beat=60/bpm,step=beat/4,bars=Math.floor(dur/(beat*4));
       function section(bar){var f=bar/Math.max(1,bars);return f<.08?"intro":f<.22?"build":f<.55?"drop":f<.68?"break":f<.92?"drop2":"outro";}
-      function kick(t,v){var o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(155,t);o.frequency.exponentialRampToValueAtTime(44,t+.11);g.gain.setValueAtTime(.85*v*intensity,t);g.gain.exponentialRampToValueAtTime(.001,t+.24);o.connect(g);g.connect(master);o.start(t);o.stop(t+.26);
-        duck.gain.cancelScheduledValues(t);duck.gain.setValueAtTime(.55,t);duck.gain.linearRampToValueAtTime(.92,t+.22);}
-      function snare(t,v){var len=sr*.14,b=ctx.createBuffer(1,len,sr),d=b.getChannelData(0);for(var k=0;k<len;k++)d[k]=(Math.random()*2-1)*Math.pow(1-k/len,1.6);var n=ctx.createBufferSource();n.buffer=b;var bp=ctx.createBiquadFilter();bp.type="bandpass";bp.frequency.value=1900;var g=ctx.createGain();g.gain.value=.42*v*intensity;n.connect(bp);bp.connect(g);g.connect(master);n.start(t);}
-      function hat(t,v,open){var len=sr*(open?.15:.04),b=ctx.createBuffer(1,len,sr),d=b.getChannelData(0);for(var k=0;k<len;k++)d[k]=(Math.random()*2-1)*(1-k/len);var n=ctx.createBufferSource();n.buffer=b;var hp2=ctx.createBiquadFilter();hp2.type="highpass";hp2.frequency.value=8200;var g=ctx.createGain();g.gain.value=.11*v*intensity;n.connect(hp2);hp2.connect(g);g.connect(master);n.start(t);}
-      function bell(t,f,v){[f,f*1.48].forEach(function(fr){var o=ctx.createOscillator(),g=ctx.createGain(),bp=ctx.createBiquadFilter();o.type="square";o.frequency.value=fr;bp.type="bandpass";bp.frequency.value=fr;bp.Q.value=9;g.gain.setValueAtTime(.13*v*intensity,t);g.gain.exponentialRampToValueAtTime(.001,t+.28);o.connect(bp);bp.connect(g);g.connect(master);o.start(t);o.stop(t+.3);});}
-      function bass(t,f,len,v){var o=ctx.createOscillator(),g=ctx.createGain(),fl=ctx.createBiquadFilter();o.type="sine";o.frequency.setValueAtTime(f*1.5,t);o.frequency.exponentialRampToValueAtTime(f,t+.04);o.frequency.setValueAtTime(f,t+len*.55);o.frequency.exponentialRampToValueAtTime(f*1.189,t+len*.9);fl.type="lowpass";fl.frequency.value=320;g.gain.setValueAtTime(.5*v*intensity,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(fl);fl.connect(g);g.connect(master);o.start(t);o.stop(t+len+.02);}
+      function kick(t,v){var o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(155,t);o.frequency.exponentialRampToValueAtTime(44,t+.11);g.gain.setValueAtTime(1.15*v*intensity,t);g.gain.exponentialRampToValueAtTime(.001,t+.24);o.connect(g);g.connect(master);o.start(t);o.stop(t+.26);
+        duck.gain.cancelScheduledValues(t);duck.gain.setValueAtTime(srcLevel*.55,t);duck.gain.linearRampToValueAtTime(srcLevel,t+.22);}
+      function snare(t,v){var len=sr*.14,b=ctx.createBuffer(1,len,sr),d=b.getChannelData(0);for(var k=0;k<len;k++)d[k]=(Math.random()*2-1)*Math.pow(1-k/len,1.6);var n=ctx.createBufferSource();n.buffer=b;var bp=ctx.createBiquadFilter();bp.type="bandpass";bp.frequency.value=1900;var g=ctx.createGain();g.gain.value=.6*v*intensity;n.connect(bp);bp.connect(g);g.connect(master);n.start(t);}
+      function hat(t,v,open){var len=sr*(open?.15:.04),b=ctx.createBuffer(1,len,sr),d=b.getChannelData(0);for(var k=0;k<len;k++)d[k]=(Math.random()*2-1)*(1-k/len);var n=ctx.createBufferSource();n.buffer=b;var hp2=ctx.createBiquadFilter();hp2.type="highpass";hp2.frequency.value=8200;var g=ctx.createGain();g.gain.value=.16*v*intensity;n.connect(hp2);hp2.connect(g);g.connect(master);n.start(t);}
+      function bell(t,f,v){[f,f*1.48].forEach(function(fr){var o=ctx.createOscillator(),g=ctx.createGain(),bp=ctx.createBiquadFilter();o.type="square";o.frequency.value=fr;bp.type="bandpass";bp.frequency.value=fr;bp.Q.value=9;g.gain.setValueAtTime(.24*v*intensity,t);g.gain.exponentialRampToValueAtTime(.001,t+.28);o.connect(bp);bp.connect(g);g.connect(master);o.start(t);o.stop(t+.3);});}
+      function bass(t,f,len,v){var o=ctx.createOscillator(),g=ctx.createGain(),fl=ctx.createBiquadFilter();o.type="sine";o.frequency.setValueAtTime(f*1.5,t);o.frequency.exponentialRampToValueAtTime(f,t+.04);o.frequency.setValueAtTime(f,t+len*.55);o.frequency.exponentialRampToValueAtTime(f*1.189,t+len*.9);fl.type="lowpass";fl.frequency.value=320;g.gain.setValueAtTime(.85*v*intensity,t);g.gain.exponentialRampToValueAtTime(.001,t+len);o.connect(fl);fl.connect(g);g.connect(master);o.start(t);o.stop(t+len+.02);}
       var bellNotes=[1,1,1.189,1,1.498,1.189,1,.891],prog=[1,1,.891,1.189];
       for(var bar=0;bar<bars;bar++){
         var sec=section(bar),bt=bar*beat*4,root=G.root*prog[bar%4];
