@@ -221,6 +221,15 @@
             <span>Lyrics</span>
             <textarea id="lyrics" class="lyrics" maxlength="5000" placeholder="[Verse]&#10;Write your first verse here…&#10;&#10;[Chorus]&#10;And the chorus everyone remembers…&#10;&#10;[Verse]&#10;Second verse…&#10;&#10;[Chorus]&#10;…"></textarea>
             <div class="char-count"><span id="lyrics-count">0</span> / 5000</div>
+            <div class="chips" aria-label="Insert song structure">
+              <button type="button" data-tag="[Intro]">[Intro]</button>
+              <button type="button" data-tag="[Verse]">[Verse]</button>
+              <button type="button" data-tag="[Pre-Chorus]">[Pre-Chorus]</button>
+              <button type="button" data-tag="[Chorus]">[Chorus]</button>
+              <button type="button" data-tag="[Bridge]">[Bridge]</button>
+              <button type="button" data-tag="[Outro]">[Outro]</button>
+            </div>
+            <p class="hint" id="hindi-tip">Tip: for Hindi songs, write lyrics in English letters (Roman Hindi) and set Language to Hindi — vocals come out clearer.</p>
           </label>
         </div>
 
@@ -318,6 +327,7 @@
           <span class="lib-count" id="lib-count"></span>
         </div>
         <p class="sub">Saved in this browser on this device. Download the MP3s you want to keep forever.</p>
+        <label class="field"><span>Search library</span><input type="search" id="lib-search" placeholder="Title, style or lyrics…" autocomplete="off" /></label>
         <div id="library"></div>
         <div class="empty" id="lib-empty">
           <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
@@ -701,7 +711,10 @@
     $("lib-count").textContent = songs.length
       ? songs.length + (songs.length === 1 ? " song" : " songs") : "";
 
-    songs.forEach(function (song) {
+    var q = ($("lib-search").value || "").toLowerCase();
+    songs.filter(function (song) {
+      return !q || (song.title + " " + (song.style||"") + " " + (song.prompt||"") + " " + (song.lyrics||"")).toLowerCase().indexOf(q) >= 0;
+    }).forEach(function (song) {
       var el = document.createElement("article");
       el.className = "song" + (song.id === currentId ? " playing" : "");
 
@@ -765,12 +778,33 @@
       tg.setAttribute("aria-label", "Save " + song.title + " to Telegram");
       tg.addEventListener("click", function () { saveToTelegram(song, tg); });
 
-      row.appendChild(play); row.appendChild(dl); row.appendChild(lyr); row.appendChild(tg); row.appendChild(del);
+      var vary = document.createElement("button");
+      vary.type = "button"; vary.className = "btn"; vary.textContent = "↻ Variation";
+      vary.addEventListener("click", function () {
+        if (song.style || song.lyrics) { setMode("custom"); $("title").value = song.title + " (variation)"; $("style").value = song.style || ""; $("lyrics").value = song.lyrics || ""; }
+        else { setMode("simple"); $("prompt").value = song.prompt || song.title; }
+        if (song.language) $("language").value = song.language;
+        if (song.duration) $("duration").value = String(song.duration);
+        $("instrumental").checked = !!song.instrumental;
+        $("lyrics-count").textContent = $("lyrics").value.length;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      row.appendChild(play); row.appendChild(vary); row.appendChild(dl); row.appendChild(lyr); row.appendChild(tg); row.appendChild(del);
       el.appendChild(row);
       box.appendChild(el);
     });
   }
 
+
+  document.querySelectorAll("[data-tag]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var ta = $("lyrics");
+      ta.value = (ta.value ? ta.value.replace(/\s+$/, "") + "\n\n" : "") + b.getAttribute("data-tag") + "\n";
+      $("lyrics-count").textContent = ta.value.length;
+      ta.focus();
+    });
+  });
+  $("lib-search").addEventListener("input", renderLibrary);
 
   /* ---------- One-tap quality preset ---------- */
   document.getElementById("preset-epic").addEventListener("click", function () {
