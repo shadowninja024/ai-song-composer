@@ -180,7 +180,7 @@
 <body>
 <main class="wrap">
   <div class="intro">
-    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v3.0</b></div></div></div>
+    <div class="brand"><img src="/favicon.svg?v=1" alt="AI Song Composer logo" /><div><div class="name">AI Song Composer</div><div class="tag">Your pocket music studio · <b>v3.1</b></div></div></div>
     <h1>Describe it. <span class="grad">Hear it sung.</span></h1>
     <p>Write an idea or your own lyrics, pick a style, and generate a full song with vocals — right from your phone.</p>
     <span class="storage-note">
@@ -317,32 +317,6 @@
       </form>
     </section>
 
-    <section class="card" aria-label="Remix studio" style="margin-top:18px">
-      <h2>🎛️ Remix Studio</h2>
-      <p class="sub">Upload audio you own or have rights to use, pick a genre, and get an arranged remix: tempo analysis, intro/build/drop/break/outro, sidechain ducking, EQ, saturation, reverb and mastering — in your browser, no GPU.</p>
-      <label class="field"><span>Audio file (MP3/WAV/M4A, up to ~4 minutes)</span><input type="file" id="remix-file" accept="audio/*" /></label>
-      <div class="settings">
-        <label><span>Genre</span><select id="remix-genre">
-          <option value="montagem">🇧🇷 Montagem Slowed (viral phonk/funk)</option><option value="ultraslowed">🐌 Montagem Ultra Slowed</option><option value="phonk">💀 Dark Phonk</option><option value="drift">🏎️ Drift Phonk</option>
-          <option value="brazilian">🇧🇷 Brazilian Funk</option><option value="house">🏠 House</option>
-          <option value="techno">⚙️ Techno</option><option value="trap">🔥 Trap</option>
-          <option value="dnb">🥁 Drum &amp; Bass</option><option value="lofi">🌙 Lo-fi Chill</option>
-          <option value="jersey">💃 Jersey Club</option><option value="amapiano">🎹 Amapiano</option>
-        </select></label>
-        <label><span>Output length</span><select id="remix-length"><option value="60">1 minute</option><option value="120" selected>2 minutes</option><option value="180">3 minutes</option><option value="0">Full song</option></select></label>
-        <label><span>Phonk loop mode (loop best part, chop it)</span><input type="checkbox" id="remix-loop" checked /></label>
-        <label><span>Remix intensity <b id="remix-intensity-val">75%</b></span><input type="range" id="remix-intensity" min="20" max="100" value="75" /></label>
-      </div>
-      <details class="colab-box"><summary>🖥️ VPS remix backend (optional — real phonk samples)</summary>
-        <p class="hint">Run remix-backend/install.sh on your VPS, expose it via Cloudflare Tunnel, paste URL + token here. Empty = browser engine.</p>
-        <label class="field"><span>VPS backend URL</span><input type="url" id="remix-vps-url" placeholder="https://remix.yourdomain.com" autocomplete="off" /></label>
-        <label class="field"><span>VPS token</span><input type="text" id="remix-vps-token" placeholder="token from install.sh" autocomplete="off" /></label>
-      </details>
-      <button type="button" class="create" id="remix-btn">🎛️ Make remix</button>
-      <div class="pbar" id="remix-pbar" style="display:none"><i id="remix-pfill"></i></div>
-      <p class="hint" id="remix-status" aria-live="polite"></p>
-      <p class="hint">Best with a clean melody/vocal. A full finished song already has drums/bass, so any remix layered on top is limited — that is why v1 sounded bad, and why v2 ducks, filters and arranges instead of blasting a pattern over everything.</p>
-    </section>
     <!-- Player + Library -->
     <div class="side">
       <section class="card player" id="player-card" aria-label="Now playing">
@@ -377,9 +351,9 @@
     </div>
   </div>
   <details class="card" style="margin-top:18px">
-    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v3.0</summary>
+    <summary style="cursor:pointer;font-weight:700">📋 Version &amp; changelog — current v3.1</summary>
     <ul style="color:var(--muted);margin:12px 0 0;padding-left:20px;line-height:1.7">
-      <li><b>v3.0 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
+      <li><b>v3.1 — 26 Dec 2026:</b> Remix Studio v2 (10 genres, tempo analysis, arranged intro/build/drop/break/outro, sidechain ducking, progress bar), logo + favicon, variation button, library search, structure tags, Roman Hindi tip.</li>
       <li><b>v2.0 — 26 Dec 2026:</b> first Phonk Remix Studio (browser-only) + dark phonk AI preset.</li>
       <li><b>v1.x — 23 Dec 2026:</b> Colab GPU backend (async jobs, progress bar, Drive backup), Hugging Face fallback, quota bar, Telegram save, epic cinematic preset, browser mastering.</li>
       <li><b>v1.0 — 23 Dec 2026:</b> launch on Vercel, no server song storage, browser library.</li>
