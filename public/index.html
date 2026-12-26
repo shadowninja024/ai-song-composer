@@ -883,6 +883,13 @@
 
 
 
+  document.getElementById("preset-phonk").addEventListener("click",function(){
+    setMode("custom"); $("title").value="Midnight Phonk";
+    $("style").value="Dark drift phonk, Memphis rap vocal chops, distorted cowbell melody, heavy 808 bass, punchy trap drums, vinyl crackle, lo-fi sampled piano loop, 140 BPM, aggressive night-drive energy, studio-polished wide stereo mix";
+    $("lyrics").value="[Intro - cowbell, engine rev]\n\n[Chorus - chopped, aggressive]\nMIDNIGHT RUNNING, NO SLEEP\nDARK STREETS, BASS TOO DEEP\nMIDNIGHT RUNNING, NO SLEEP\nFEEL THE COWBELL, FEEL THE HEAT\n\n[Outro - slowed, fading]";
+    $("language").value="English"; $("duration").value="60"; $("instrumental").checked=false;
+    $("lyrics-count").textContent=$("lyrics").value.length; hideError();
+  });
   /* ---------- Remix Studio v2: multi-genre, arranged, analysed ---------- */
   var GENRES={
     phonk:{label:"Dark Phonk",bpm:140,rate:.86,lp:6500,sat:1.5,wet:.16,kick:[0,7,10],snare:[4,12],hat:[2,6,10,14],bell:[0,3,6,10,12],bass:[0,7,10],root:55},
